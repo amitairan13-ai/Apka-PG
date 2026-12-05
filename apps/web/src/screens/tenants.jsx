@@ -34,6 +34,7 @@ import { useLoad } from '../useLoad.js';
 import { formatMobile } from './account.jsx';
 import { ChangeRent, monthName } from './billing.jsx';
 import { DepositOnCancel, TenantAccount } from './money.jsx';
+import { NoticeActions } from './moveout.jsx';
 import { BackLink, LoadError, Loading, NotFoundInline } from './settings.jsx';
 
 function useTenantPg() {
@@ -958,6 +959,8 @@ function TenantView({ pg, t, reload }) {
         </div>
       )}
 
+      <NoticeActions pg={pg} t={t} reload={reload} />
+
       <TenantAccount key={t.version} pg={pg} t={t} />
 
       <h2>Person</h2>
@@ -1098,7 +1101,7 @@ function CancelTenant({ pg, t, reload }) {
         <p class="mut">
           {t.state === 'booked'
             ? 'Cancel this booking — the bed becomes free.'
-            : 'Only for an entry made by mistake. Someone moving out uses Move-out (coming soon).'}
+            : 'Only for an entry made by mistake. Someone moving out uses Move out & settle above.'}
         </p>
         <button type="button" class="btn btn-danger-outline" onClick={() => setOpen(true)}>
           {t.state === 'booked' ? 'Cancel booking' : 'Cancel this entry'}

@@ -14,6 +14,7 @@ import { can } from '../auth/permissions.js';
 import { addEntries, balanceOf, balances, duesStates, lockTenant } from '../ledger.js';
 import { paise, text } from '../schemas.js';
 import { checkModeReference, modeField, referenceField } from './money.js';
+import { lockInUntil } from '../settlement.js';
 import { createSchema, date, editSchema, maskId, resolveTenant } from '../tenantRules.js';
 
 const TABS = {
@@ -155,7 +156,7 @@ const rentNow = (rows, today) =>
 const stateOf = (t, today) =>
   t.status !== 'active' ? t.status : t.move_in > today ? 'booked' : t.notice_date ? 'notice' : 'staying';
 
-async function tenantDetail(db, t) {
+export async function tenantDetail(db, t) {
   const today = todayIndia();
   const [stays, rents, files] = await inOrder([
     () =>
@@ -175,6 +176,10 @@ async function tenantDetail(db, t) {
       ),
   ]);
   const current = stays.rows.find((s) => !s.to_date) || stays.rows[stays.rows.length - 1] || null;
+  const { rows: settled } = await db.query(
+    'SELECT id FROM settlements WHERE tenant_id = $1 AND undone_at IS NULL',
+    [t.id],
+  );
   return {
     ...Object.fromEntries(tenantCols.map((k) => [k, t[k]])),
     id: t.id,
@@ -194,6 +199,8 @@ async function tenantDetail(db, t) {
     next_rent: rents.rows.find((x) => x.from_month > today.slice(0, 7)) ?? null,
     rent_history: rents.rows,
     files: files.rows,
+    lock_in_until: lockInUntil(t),
+    settlement_id: settled[0]?.id ?? null,
   };
 }
 

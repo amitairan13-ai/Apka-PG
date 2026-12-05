@@ -434,6 +434,22 @@ export function moneyRoutes({ pool }) {
           if (e.kind === 'reversal')
             throw conflict('A reversal can’t be reversed. Enter the entry again instead.');
           if (e.reversed_by) throw conflict('This entry is already reversed');
+          const { rows: inSettlement } = await c.query(
+            'SELECT 1 FROM settlements WHERE group_id = $1 LIMIT 1',
+            [e.group_id],
+          );
+          if (inSettlement[0])
+            throw conflict('This is part of a move-out settlement. Undo the settlement instead (owner).');
+          if (e.kind === 'invoice' || e.kind === 'latefee') {
+            const { rows: settled } = await c.query(
+              'SELECT 1 FROM settlements WHERE tenant_id = $1 AND undone_at IS NULL',
+              [e.tenant_id],
+            );
+            if (settled[0])
+              throw conflict(
+                'This tenant is settled; their bills were counted in the settlement. Undo the settlement first.',
+              );
+          }
           const { rows: group } = await c.query(
             `SELECT l.* FROM ledger l WHERE l.group_id = $1 AND l.kind <> 'reversal'
                 AND NOT EXISTS (SELECT 1 FROM ledger r WHERE r.reverses_id = l.id) ORDER BY l.seq`,
@@ -663,12 +679,19 @@ export function publicReceiptRoutes({ pool }) {
     const token = req.params.token;
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw notFound('Receipt');
     const { rows } = await pool.query(
-      'SELECT ledger_id, invoice_id FROM receipt_links WHERE token = $1 AND disabled_at IS NULL',
+      'SELECT ledger_id, invoice_id, settlement_id FROM receipt_links WHERE token = $1 AND disabled_at IS NULL',
       [token],
     );
     if (!rows[0]) throw new AppError(404, 'NOT_FOUND', 'This link is not active. Ask your PG for a new one.');
     res.set('X-Robots-Tag', 'noindex, nofollow');
     res.set('Referrer-Policy', 'no-referrer');
+    if (rows[0].settlement_id) {
+      const { rows: st } = await pool.query('SELECT * FROM settlements WHERE id = $1', [
+        rows[0].settlement_id,
+      ]);
+      const { settlementOf } = await import('./moveout.js'); // loaded here: moveout.js imports this file
+      return res.json(await settlementOf(pool, st[0]));
+    }
     if (rows[0].invoice_id) {
       const { rows: inv } = await pool.query('SELECT * FROM invoices WHERE id = $1', [rows[0].invoice_id]);
       return res.json(await invoiceOf(pool, inv[0]));

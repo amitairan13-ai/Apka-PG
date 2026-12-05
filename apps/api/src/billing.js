@@ -155,3 +155,93 @@ export function billStatuses(rows, opts) {
       map.set(r.invoice_id, { status: 'cancelled', paid: 0, due: 0 });
   return { map, ...a };
 }
+
+// ── Move-out (rule 13) ───────────────────────────────────────────────────
+
+/** Short-notice charge: rent × short days ÷ 30, whole rupees (half up). */
+export function shortNoticeCharge(rent, shortDays) {
+  if (!rent || shortDays <= 0) return 0;
+  const n = rent * shortDays; // paise × days
+  const d = 30 * 100;
+  return Math.floor((2 * n + d) / (2 * d)) * 100;
+}
+
+/** Days of notice served before the move-out date, and how many short of the notice period. */
+export function noticeServed(noticeDate, moveOut, noticeDays) {
+  const served = noticeDate && noticeDate <= moveOut ? daysIncl(noticeDate, moveOut) - 1 : 0;
+  return { served, short: Math.max(0, noticeDays - served) };
+}
+
+/**
+ * A bill worked out again as if it ended on the move-out date: newDays of its period_days.
+ * lines: its saved lines. Meter electricity (last month's units) stays as billed; everything charged
+ * by the day is pro-rated again, the discount and GST follow. Returns the new total.
+ */
+export function shortenedTotal(lines, { newDays, len, gstPct }) {
+  const full = (kind) => lines.find((l) => l.kind === kind)?.full_month_amount ?? 0;
+  const elec = lines
+    .filter((l) => l.kind === 'elec')
+    .map((l) => ({
+      label: l.label,
+      full: l.full_month_amount,
+      amount:
+        l.full_month_amount === null
+          ? l.amount
+          : Math.min(l.amount, proRata(l.full_month_amount, newDays, len)),
+    }));
+  return buildLines({
+    rent: full('rent'),
+    food: full('food'),
+    laundry: full('laundry'),
+    parking: full('parking'),
+    discount: -full('disc'),
+    days: newDays,
+    len,
+    elec,
+    gstPct,
+  }).total;
+}
+
+/**
+ * The parts of a meter room's month, cut at move-out readings. opening/closing: the month's
+ * readings (closing null = not read yet: the part after the last cut is left out).
+ * cuts: [{ cut_date, reading }] sorted by date. Returns [{ from, to (day after), units }].
+ */
+export function meterParts(ym, opening, closing, cuts) {
+  const parts = [];
+  let from = monthStart(ym);
+  let at = opening;
+  for (const c of cuts) {
+    parts.push({ from, to: c.cut_date, units: c.reading - at });
+    from = c.cut_date;
+    at = c.reading;
+  }
+  if (closing !== null && closing !== undefined)
+    parts.push({ from, to: addDays(monthEnd(ym), 1), units: closing - at });
+  return parts;
+}
+
+/**
+ * Everyone's share of a meter room's month (rule 7, part by part).
+ * people: [{ id, order, stays: [{ from, to }] }] (to = day they left that bed, null = still there).
+ * Returns Map id → { amount, days }.
+ */
+export function meterShares(parts, rate, people) {
+  const out = new Map(people.map((p) => [p.id, { amount: 0, days: 0 }]));
+  for (const part of parts) {
+    const inPart = people
+      .map((p) => ({
+        id: p.id,
+        order: p.order,
+        days: p.stays.reduce((s, st) => s + overlapDays(part.from, addDays(part.to, -1), st.from, st.to), 0),
+      }))
+      .filter((p) => p.days > 0);
+    const shares = splitByDays(part.units * rate, inPart);
+    for (const p of inPart) {
+      const o = out.get(p.id);
+      o.amount += shares.get(p.id);
+      o.days += p.days;
+    }
+  }
+  return out;
+}

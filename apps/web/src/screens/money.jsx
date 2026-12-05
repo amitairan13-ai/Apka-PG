@@ -21,6 +21,7 @@ import { addDays, formatDate, STATE, tenantsPath, todayIndia } from '../tenants.
 import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
 import { InvoiceCard, TenantBills } from './billing.jsx';
+import { SettlementCard } from './moveout.jsx';
 import { BackLink, LoadError, Loading, NotFoundInline } from './settings.jsx';
 
 const invalid = (fields) => Promise.resolve({ ok: false, status: 400, error: null, fields, data: null });
@@ -631,7 +632,9 @@ export function PublicReceipt({ token }) {
       ? 'Receipt'
       : d.data.type === 'invoice'
         ? `Bill ${d.data.invoice_no}`
-        : `Receipt ${d.data.receipt_no}`;
+        : d.data.type === 'settlement'
+          ? 'Move-out settlement'
+          : `Receipt ${d.data.receipt_no}`;
   }, [d.data]);
   return (
     <main id="main" class="public-receipt">
@@ -650,9 +653,19 @@ export function PublicReceipt({ token }) {
       ) : (
         <>
           <h1 class="sr-only">
-            {d.data.type === 'invoice' ? `Bill ${d.data.invoice_no}` : `Receipt ${d.data.receipt_no}`}
+            {d.data.type === 'invoice'
+              ? `Bill ${d.data.invoice_no}`
+              : d.data.type === 'settlement'
+                ? 'Move-out settlement'
+                : `Receipt ${d.data.receipt_no}`}
           </h1>
-          {d.data.type === 'invoice' ? <InvoiceCard inv={d.data} /> : <ReceiptCard r={d.data} />}
+          {d.data.type === 'invoice' ? (
+            <InvoiceCard inv={d.data} />
+          ) : d.data.type === 'settlement' ? (
+            <SettlementCard st={d.data} />
+          ) : (
+            <ReceiptCard r={d.data} />
+          )}
           <p class="no-print center">
             <button type="button" class="btn btn-outline" onClick={() => window.print()}>
               Print / Save as PDF

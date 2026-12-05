@@ -12,7 +12,8 @@ import {
   overlapDays,
   periodFor,
   proRata,
-  splitByDays,
+  meterParts,
+  meterShares,
 } from './billing.js';
 import { financialYear } from './ledger.js';
 
@@ -22,26 +23,23 @@ export const monthName = (ym) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.sli
 /** The calendar month whose electricity goes on month `ym`'s bills: the month before (meters are read at month end). */
 export const electricityMonth = (ym) => addMonthsYm(ym, -1);
 
-/**
- * Works out month `ym`'s bills for PG `p`. Returns { bills, skipped, missing, readings }:
- *  bills: [{ tenant, period, days, len, bill_date, due_date, bed_label, lines, total }]
- *  skipped: tenants already billed for this month; missing: meter rooms without a reading;
- *  readings: meter readings this run uses (to lock).
- */
-export async function planBills(c, p, ym) {
+/** Tenant ids with a settlement in force (moved out and settled: no more bills, meter shares paid). */
+export async function settledIds(c, propertyId) {
+  const { rows } = await c.query(
+    'SELECT tenant_id FROM settlements WHERE property_id = $1 AND undone_at IS NULL',
+    [propertyId],
+  );
+  return new Set(rows.map((r) => r.tenant_id));
+}
+
+/** Everything about a PG's tenants and beds that bills need. moveOut overrides one tenant's leaving day. */
+export async function loadStays(c, p, { tenantId, moveOut } = {}) {
   // One query at a time: they all run on the transaction's single connection.
   const { rows: tenants } = await c.query(
     "SELECT * FROM tenants WHERE property_id = $1 AND status <> 'cancelled' ORDER BY move_in, name, id",
     [p.id],
   );
-  const { rows: done } = await c.query(
-    'SELECT tenant_id FROM invoices WHERE property_id = $1 AND month = $2',
-    [p.id, ym],
-  );
-  const { rows: rents } = await c.query(
-    'SELECT tenant_id, from_month, rent FROM rent_history WHERE property_id = $1 ORDER BY from_month',
-    [p.id],
-  );
+  if (tenantId) for (const t of tenants) if (t.id === tenantId) t.move_out = moveOut;
   const { rows: stays } = await c.query(
     `SELECT s.tenant_id, s.from_date, s.to_date, r.id AS room_id, r.room_no, r.elec_mode, r.elec_fixed_per_bed,
             r.room_no || '-' || b.bed_no AS bed_label
@@ -50,14 +48,74 @@ export async function planBills(c, p, ym) {
       ORDER BY s.from_date`,
     [p.id],
   );
-  const billed = new Set(done.map((d) => d.tenant_id));
-  const staysOf = (id) => stays.filter((s) => s.tenant_id === id);
+  const byId = new Map(tenants.map((t, i) => [t.id, { t, order: i }]));
   // A stay ends when the bed changes or when the tenant leaves, whichever is first.
   const until = (s, t) => (t.move_out && (!s.to_date || t.move_out < s.to_date) ? t.move_out : s.to_date);
+  /** Who slept in meter room `roomId` during month `em`: [{ id, order, stays: [{ from, to }] }]. */
+  const roomPeople = (roomId, em) => {
+    const people = new Map();
+    for (const s of stays) {
+      if (s.room_id !== roomId || !byId.has(s.tenant_id)) continue;
+      const { t, order } = byId.get(s.tenant_id);
+      const to = until(s, t);
+      if (!overlapDays(monthStart(em), monthEnd(em), s.from_date, to)) continue;
+      const x = people.get(t.id) || { id: t.id, order, stays: [] };
+      x.stays.push({ from: s.from_date, to });
+      people.set(t.id, x);
+    }
+    return [...people.values()];
+  };
+  return { tenants, stays, byId, until, roomPeople };
+}
+
+/** Move-out readings and settled meter shares of a month: Map roomId → { cuts, paid }. */
+export async function settledMeter(c, propertyId, em) {
+  const { rows } = await c.query(
+    `SELECT sm.* FROM settlement_meter sm JOIN settlements st ON st.id = sm.settlement_id
+      WHERE st.undone_at IS NULL AND sm.property_id = $1 AND sm.month = $2
+      ORDER BY sm.cut_date NULLS LAST`,
+    [propertyId, em],
+  );
+  const out = new Map();
+  for (const r of rows) {
+    const x = out.get(r.room_id) || { cuts: [], paid: 0, opening: null };
+    if (r.cut_date) {
+      x.cuts.push({ cut_date: r.cut_date, reading: r.reading });
+      x.opening = r.opening;
+    }
+    x.paid += Number(r.amount);
+    out.set(r.room_id, x);
+  }
+  return out;
+}
+
+/**
+ * Works out month `ym`'s bills for PG `p`. Returns { bills, skipped, missing, readings }:
+ *  bills: [{ tenant, period, days, len, bill_date, due_date, bed_label, lines, total }]
+ *  skipped: tenants already billed for this month; missing: meter rooms without a reading;
+ *  readings: meter readings this run uses (to lock).
+ * opts.only + opts.moveOut: just that tenant, as if leaving that day (move-out settlement), and
+ * opts.meter = false leaves out meter electricity (the settlement works that out itself).
+ */
+export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) {
+  const ctx = await loadStays(c, p, only ? { tenantId: only, moveOut } : {});
+  const { tenants, stays, until } = ctx;
+  const { rows: done } = await c.query(
+    'SELECT tenant_id FROM invoices WHERE property_id = $1 AND month = $2',
+    [p.id, ym],
+  );
+  const { rows: rents } = await c.query(
+    'SELECT tenant_id, from_month, rent FROM rent_history WHERE property_id = $1 ORDER BY from_month',
+    [p.id],
+  );
+  const settled = await settledIds(c, p.id);
+  const billed = new Set(done.map((d) => d.tenant_id));
+  const staysOf = (id) => stays.filter((s) => s.tenant_id === id);
 
   const bills = [];
   let skipped = 0;
   for (const t of tenants) {
+    if (only ? t.id !== only : settled.has(t.id)) continue;
     const [ps, pe] = periodFor(p.billing_cycle, t.move_in, ym);
     const days = overlapDays(ps, pe, t.move_in, t.move_out);
     if (!days) continue;
@@ -95,49 +153,65 @@ export async function planBills(c, p, ym) {
     });
   }
 
-  // Meter rooms: last month's units × rate, shared by bed-days among everyone billed now.
+  // Meter rooms: last month's units × rate, shared by bed-days among everyone who stayed (rule 7).
+  // A month cut by a move-out reading is shared part by part. People already settled paid their
+  // share then; what is left is shared out here, so the room's bill is paid exactly once.
   const missing = [];
   const readings = [];
   const em = electricityMonth(ym);
-  if (em >= p.first_bill_month && bills.length) {
+  if (meter && em >= p.first_bill_month && bills.length) {
     const { rows: meters } = await c.query(
       'SELECT * FROM meter_readings WHERE property_id = $1 AND month = $2 FOR UPDATE',
       [p.id, em],
     );
+    const settledM = await settledMeter(c, p.id, em);
     const inRun = new Map(bills.map((b) => [b.tenant.id, b]));
     const rooms = new Map();
     for (const s of stays) {
       if (s.elec_mode !== 'meter' || !inRun.has(s.tenant_id)) continue;
       const t = inRun.get(s.tenant_id).tenant;
-      const d = overlapDays(monthStart(em), monthEnd(em), s.from_date, until(s, t));
-      if (!d) continue;
-      const room = rooms.get(s.room_id) || { room_no: s.room_no, people: new Map() };
-      room.people.set(t.id, (room.people.get(t.id) || 0) + d);
-      rooms.set(s.room_id, room);
+      if (!overlapDays(monthStart(em), monthEnd(em), s.from_date, until(s, t))) continue;
+      rooms.set(s.room_id, s.room_no);
     }
-    for (const [roomId, room] of [...rooms].sort((a, b) => a[1].room_no.localeCompare(b[1].room_no))) {
+    for (const [roomId, roomNo] of [...rooms].sort((a, b) => a[1].localeCompare(b[1]))) {
       const reading = meters.find((m) => m.room_id === roomId);
       if (!reading) {
-        missing.push(room.room_no);
+        missing.push(roomNo);
         continue;
       }
       if (reading.billed) continue; // already on earlier bills
       const units = reading.closing - reading.opening;
       const cost = units * p.unit_rate;
-      const people = [...room.people].map(([id, days]) => ({
-        id,
-        days,
-        order: tenants.findIndex((t) => t.id === id),
-      }));
-      const total = people.reduce((s, x) => s + x.days, 0);
-      const shares = splitByDays(cost, people);
-      for (const x of people)
-        if (shares.get(x.id))
+      const done_ = settledM.get(roomId) || { cuts: [], paid: 0 };
+      const people = ctx.roomPeople(roomId, em);
+      const shares = meterShares(
+        meterParts(em, reading.opening, reading.closing, done_.cuts),
+        p.unit_rate,
+        people,
+      );
+      const totalDays = [...shares.values()].reduce((x, v) => x + v.days, 0);
+      const mine = people
+        .filter((x) => inRun.has(x.id) && !settled.has(x.id))
+        .map((x) => ({ id: x.id, order: x.order, ...shares.get(x.id) }));
+      // Whatever isn't covered (shares settled at move-out worked out with what was known then,
+      // a rate changed meanwhile) goes to the longest stay among those billed now: exact to the paisa.
+      const unsettled = people
+        .filter((x) => !settled.has(x.id))
+        .reduce((x, y) => x + shares.get(y.id).amount, 0);
+      const rest = cost - done_.paid - unsettled;
+      if (rest && mine.length) {
+        const top = mine.reduce((a, b) =>
+          b.days > a.days || (b.days === a.days && b.order < a.order) ? b : a,
+        );
+        top.amount = Math.max(0, top.amount + rest);
+      }
+      for (const x of mine)
+        if (x.amount)
           inRun.get(x.id).elec.push({
-            label: describeMeter(room.room_no, units, p.unit_rate, x.days, total),
-            amount: shares.get(x.id),
+            label: describeMeter(roomNo, units, p.unit_rate, x.days, totalDays),
+            amount: x.amount,
           });
-      readings.push({ id: reading.id, room_no: room.room_no, units, cost });
+      readings.push({ id: reading.id, room_no: roomNo, units, cost });
     }
   }
 

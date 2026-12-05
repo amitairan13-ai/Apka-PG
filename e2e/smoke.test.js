@@ -1060,3 +1060,155 @@ test('billing: meter readings, preview, make bills, bill page, WhatsApp link, la
   await Promise.all([context.close(), visitor.context.close(), lap.context.close()]);
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });
+
+test('move-out: give notice with warnings, Move-out page, settle with live preview, statement, WhatsApp, bed freed', async () => {
+  const { context, page, problems } = await open(PHONE);
+  const sent = [];
+  await context.route('https://wa.me/**', (route) => {
+    sent.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<title>WhatsApp</title>' });
+  });
+  await signUp(page, { name: 'Meena Shah', pg: 'Om Sai PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](`${base}/api/properties/${pid}${p}`, { data });
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const now = new Date(Date.now() + 330 * 60_000);
+  const today = now.toISOString().slice(0, 10);
+  const day = now.getUTCDate();
+  const i = now.getUTCFullYear() * 12 + now.getUTCMonth() - 1;
+  const prev = `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+  await page.request.patch(`${base}/api/properties/${pid}`, { data: { first_bill_month: prev } });
+  const floor = await api('post', '/floors', { name: 'Ground' });
+  const room = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['101'],
+    sharing: 2,
+    ac: false,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 800000,
+    elec_mode: 'meter',
+  });
+  const priya = await api('post', '/tenants', {
+    name: 'Priya Nair',
+    mobile: '9845011111',
+    move_in: `${prev}-01`,
+    bed_id: room.rooms[0].beds[0].id,
+    deposit_agreed: 1500000,
+  });
+  await api('post', '/tenants', {
+    name: 'Anjali Rao',
+    mobile: '9845033333',
+    move_in: `${prev}-01`,
+    bed_id: room.rooms[0].beds[1].id,
+  });
+  await api('post', `/billing/${prev}/generate`, {});
+  await api('put', `/meter-readings/${prev}/${room.rooms[0].id}`, { opening: 1000, closing: 1300 });
+  for (const [type, amount, k] of [
+    ['deposit', 1500000, 'e2e-moveout-deposit-01'],
+    ['payment', 800000, 'e2e-moveout-payment-01'],
+  ])
+    await api('post', `/tenants/${priya.id}/entries`, {
+      type,
+      amount,
+      mode: 'cash',
+      date: today,
+      idempotency_key: k,
+    });
+
+  // Give notice: the short-notice warning shows before saving.
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await heading(page, 'Priya Nair').waitFor();
+  await page.getByRole('button', { name: 'Give notice' }).click();
+  const noticeForm = page.getByRole('form', { name: 'Give notice' });
+  const fiveAgo = new Date(now.getTime() - 5 * 864e5).toISOString().slice(0, 10);
+  await noticeForm.getByLabel('Notice given on').fill(fiveAgo);
+  await noticeForm.getByLabel('Moving out on').fill(today);
+  await page.getByText(/this gives 5, so 25 days short/).waitFor();
+  await noA11yProblems(page, 'give notice');
+  await shot(page, 'phone-give-notice.png');
+  await noticeForm.getByRole('button', { name: 'Save notice' }).click();
+  await page.getByText(/Gave notice on/).waitFor();
+  await page.getByText('On notice', { exact: true }).first().waitFor();
+
+  // The Move-out page lists her.
+  await menu(page).getByRole('link', { name: 'More' }).click();
+  await page.getByRole('link', { name: 'Move-out' }).click();
+  await heading(page, 'Notice & move-out').waitFor();
+  await page.getByRole('link', { name: /Priya Nair/ }).waitFor();
+  await noSidewaysScroll(page, 'move-out page');
+  await noA11yProblems(page, 'move-out page');
+  await shot(page, 'phone-move-out.png');
+
+  // Settle with the live preview.
+  await page.getByRole('link', { name: /Priya Nair/ }).click();
+  await page.getByRole('link', { name: 'Move out & settle' }).click();
+  await heading(page, 'Move out: Priya Nair').waitFor();
+  await page.getByRole('heading', { name: 'Settlement' }).waitFor();
+  await page.getByText(/Short notice: 25 of 30 days/).waitFor();
+  if (day > 1) {
+    await page.getByLabel('Room 101: reading on the move-out day').fill('1340');
+    await page.getByText(/Electricity, room 101/).waitFor();
+  }
+  await page.getByRole('button', { name: '+ Add a charge' }).click();
+  await page.getByLabel('Charge 1: what for').fill('Broken chair');
+  await page.getByLabel('Amount').fill('500');
+  await page.locator('.settle-lines').getByText('Broken chair').waitFor();
+  await page.getByRole('button', { name: /^Settle/ }).click();
+  await page.getByText('Tick all three before settling').waitFor();
+  for (const c of ['Room inspected', 'Keys returned', 'Belongings removed']) await page.getByText(c).click();
+  const refundButton = page.getByRole('button', { name: /^Settle and refund/ });
+  if (await refundButton.count()) {
+    await page.getByText('UPI', { exact: true }).click();
+    await page.getByLabel('UTR / transaction number').fill('5501 2233');
+  }
+  await noSidewaysScroll(page, 'settle');
+  await noA11yProblems(page, 'settle');
+  await shot(page, 'phone-settle.png');
+  await page.getByRole('button', { name: /^Settle/ }).click();
+  await heading(page, 'Settlement: Priya Nair').waitFor();
+  await page.getByRole('article', { name: 'Settlement of Priya Nair' }).waitFor();
+  await noSidewaysScroll(page, 'settlement');
+  await noA11yProblems(page, 'settlement');
+  await shot(page, 'phone-settlement.png');
+  await page.getByRole('button', { name: 'Undo this settlement' }).waitFor();
+
+  // WhatsApp: a private link, no phone number on it.
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Share on WhatsApp' }).click();
+  await (await popup).waitForLoadState();
+  await page.getByText('Shared link:').waitFor();
+  const msg = decodeURIComponent(new URL(sent[0]).searchParams.get('text'));
+  assert.match(msg, /Move-out settlement — Om Sai PG/);
+  const link = msg.match(/https?:\/\/\S+\/r\/[A-Za-z0-9_-]{43}/)[0];
+  const visitor = await open(PHONE);
+  await visitor.page.goto(link);
+  await visitor.page.getByRole('article', { name: 'Settlement of Priya Nair' }).waitFor();
+  assert.equal(await visitor.page.getByText('9845011111').count(), 0);
+  await noA11yProblems(visitor.page, 'shared settlement');
+  await shot(visitor.page, 'phone-shared-settlement.png');
+
+  // The bed is free; the tenant page says she moved out.
+  await page.goto(`${base}/beds`);
+  await page.getByRole('button', { name: /^Bed 101-1, Vacant/ }).waitFor();
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await page.getByRole('link', { name: 'Settlement statement' }).waitFor();
+
+  // Laptop.
+  const lap = await open(LAPTOP);
+  await signIn(lap.page, me.user.mobile.replace(/^\+91/, ''));
+  await heading(lap.page, 'Om Sai PG').waitFor();
+  await lap.page.goto(`${base}/move-out`);
+  await lap.page.getByRole('heading', { name: 'Moved out in the last 90 days' }).waitFor();
+  await lap.page.getByText('Priya Nair').first().waitFor();
+  await noA11yProblems(lap.page, 'laptop move-out');
+  await shot(lap.page, 'laptop-move-out.png');
+
+  for (const p of [problems, visitor.problems, lap.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), visitor.context.close(), lap.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});

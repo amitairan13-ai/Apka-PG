@@ -31,6 +31,21 @@ const JUNK = [
 ];
 
 const FIELDS = [
+  'notice_date',
+  'last_day',
+  'move_out',
+  'waive_short_notice',
+  'waive_reason',
+  'meter',
+  'charges',
+  'checklist',
+  'refund_mode',
+  'refund_reference',
+  'type',
+  'months',
+  'signed',
+  'start',
+  'reason',
   'dry_run',
   'opening',
   'closing',
@@ -147,6 +162,11 @@ test('junk in every field of every route never causes a server error', async () 
   const iid = bills[0].id;
   const routes = [
     ['POST', `${pg}/billing/${thisMonth}/generate`],
+    ['POST', `${pg}/tenants/${tid}/notice`],
+    ['POST', `${pg}/tenants/${tid}/notice/withdraw`],
+    ['POST', `${pg}/tenants/${tid}/agreement`],
+    ['POST', `${pg}/tenants/${tid}/settlement`],
+    ['POST', `${pg}/settlements/${tid}/undo`],
     ['POST', `${pg}/billing/${thisMonth}/late-fees`],
     ['PUT', `${pg}/meter-readings/${thisMonth}/${roomId}`],
     ['POST', `${pg}/tenants/${tid}/rent`],
@@ -203,6 +223,7 @@ test('junk in every field of every route never causes a server error', async () 
       `${pg}/tenants/${id}/account`,
       `${pg}/entries/${id}/receipt`,
       `${pg}/invoices/${id}`,
+      `${pg}/settlements/${id}`,
       `${pg}/billing/${id}`,
       `/r/${id}`,
       `${pg}/payments?from=${id}&q=${id}`,

@@ -65,13 +65,7 @@ export const SECTIONS = [
     title: 'Notice & move-out',
     icon: 'door',
     group: 'Manage',
-    milestone: 6,
-    blurb: 'Notice, final settlement and deposit refund — worked out for you, step by step.',
-    points: [
-      'Short-notice and lock-in warnings',
-      'Live preview of the settlement before you confirm',
-      'Agreement end-date alerts and renewals',
-    ],
+    ready: true,
   },
   {
     path: '/desk',
@@ -127,6 +121,8 @@ const EXTRA = [
   { path: '/tenants/import', label: 'Import tenants', parent: '/tenants' },
   { path: /^\/tenants\/[^/]+\/edit$/, label: 'Edit tenant', parent: '/tenants' },
   { path: /^\/tenants\/[^/]+\/shift$/, label: 'Shift bed', parent: '/tenants' },
+  { path: /^\/tenants\/[^/]+\/move-out$/, label: 'Move out', parent: '/tenants' },
+  { path: /^\/settlements\/[^/]+$/, label: 'Settlement', parent: '/move-out' },
   { path: /^\/tenants\/[^/]+$/, label: 'Tenant', parent: '/tenants' },
   { path: '/settings/rooms/new', label: 'Add rooms', parent: '/settings' },
   { path: '/payments/new', label: 'Collect payment', parent: '/payments' },

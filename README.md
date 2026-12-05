@@ -26,6 +26,13 @@ Clickable design: [`docs/prototype.html`](docs/prototype.html). Stack and rules:
   `CODE/INV/26-27/0001` with print / PDF and a private WhatsApp link, status per bill (paid, part paid,
   unpaid, overdue) paying the oldest bill first, late fees, cancel a wrong bill, change rent from a
   month not yet billed, overdue marker on the bed map.
+- **Milestone 6 — notice & move-out:** give, change or withdraw notice (short-notice warning before
+  saving), monthly or fixed-term agreements with lock-in and renewals, a Notice & move-out page (on
+  notice, agreements ending in 45 days, left with dues), move-out settlement with a live preview
+  (unused or unbilled days, electricity read on the move-out day and shared by bed-days, short-notice
+  charge that can be waived with a reason, damages), deposit pays the dues first and the rest is
+  refunded, a 3-item checklist, a printable statement with a private WhatsApp link, and undo by the
+  owner with a reason.
 
 ## Run it on your computer
 

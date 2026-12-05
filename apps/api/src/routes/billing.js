@@ -186,6 +186,35 @@ export function billingRoutes({ pool }) {
         );
         if (before[0]?.billed)
           throw conflict(`Room ${room[0].room_no}’s ${monthName(em)} reading is already billed and locked`);
+        // A move-out settlement used this month: its figures must stay true.
+        const { rows: used } = await c.query(
+          `SELECT sm.cut_date, sm.opening, sm.reading, t.name FROM settlement_meter sm
+             JOIN settlements st ON st.id = sm.settlement_id AND st.undone_at IS NULL
+             JOIN tenants t ON t.id = sm.tenant_id
+            WHERE sm.room_id = $1 AND sm.month = $2 ORDER BY sm.cut_date NULLS FIRST`,
+          [room[0].id, em],
+        );
+        const whole = used.find((u) => !u.cut_date);
+        if (whole)
+          throw conflict(
+            `Room ${room[0].room_no}’s ${monthName(em)} reading was used in ${whole.name}’s move-out settlement and can’t change`,
+          );
+        const cuts = used.filter((u) => u.cut_date);
+        if (cuts.length) {
+          if (opening !== cuts[0].opening)
+            throw fieldError(
+              400,
+              'opening',
+              `The opening must be ${cuts[0].opening}, as used at ${cuts[0].name}’s move-out`,
+            );
+          const top = cuts[cuts.length - 1];
+          if (closing < top.reading)
+            throw fieldError(
+              400,
+              'closing',
+              `The closing can’t be less than ${top.reading}, read at ${top.name}’s move-out on ${top.cut_date}`,
+            );
+        }
         await c.query(
           `INSERT INTO meter_readings (property_id, room_id, month, opening, closing, entered_by)
            VALUES ($1, $2, $3, $4, $5, $6)
@@ -308,6 +337,7 @@ export function billingRoutes({ pool }) {
           `SELECT i.*, t.name AS tenant_name FROM invoices i JOIN tenants t ON t.id = i.tenant_id
             WHERE i.property_id = $1 AND i.month = $2
               AND NOT EXISTS (SELECT 1 FROM ledger l WHERE l.invoice_id = i.id AND l.kind = 'latefee')
+              AND NOT EXISTS (SELECT 1 FROM settlements st WHERE st.tenant_id = i.tenant_id AND st.undone_at IS NULL)
             ORDER BY i.invoice_no`,
           [p.id, ym],
         );

@@ -1864,6 +1864,38 @@ p {
   background: var(--soft);
 }
 
+/* ── Milestone 6: notice & move-out ──────────────────────────────────── */
+.warn-list {
+  margin: 4px 0 12px;
+  padding: 10px 12px 10px 28px;
+  border-left: 4px solid var(--red);
+  background: var(--redsoft);
+  color: var(--redink);
+  border-radius: 6px;
+}
+.ok-text {
+  margin: 4px 0 12px;
+  font-weight: 600;
+}
+.block {
+  display: block;
+  font-weight: 400;
+}
+.settle-lines tr.sub th,
+.settle-lines tr.sub td {
+  font-weight: 800;
+  border-top: 2px solid var(--ink);
+}
+.settle-lines .due-text {
+  color: var(--redink);
+}
+.settle-preview {
+  margin: 8px 0 16px;
+}
+.charge-row {
+  align-items: end;
+}
+
 @media print {
   .top,
   .side,

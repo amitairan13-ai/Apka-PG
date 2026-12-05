@@ -25,6 +25,9 @@ export const PERMISSIONS = {
   'billing.view': ALL, // billing screen, bills
   'billing.meter': ALL, // meter readings (locked once billed)
   'billing.generate': OWNER_MANAGER, // generate bills, apply late fees (caretakers can't, brief §4)
+  'tenant.settle': OWNER_MANAGER, // move-out settlement (caretakers can't, brief §4)
+  'tenant.unsettle': OWNER, // undo a settlement made by mistake
+  'tenant.agreement': OWNER_MANAGER, // renew or change an agreement
 };
 
 export function can(role, action) {
