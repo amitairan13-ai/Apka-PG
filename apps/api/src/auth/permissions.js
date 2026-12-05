@@ -28,6 +28,14 @@ export const PERMISSIONS = {
   'tenant.settle': OWNER_MANAGER, // move-out settlement (caretakers can't, brief §4)
   'tenant.unsettle': OWNER, // undo a settlement made by mistake
   'tenant.agreement': OWNER_MANAGER, // renew or change an agreement
+  'dues.view': ALL, // dues list and pending paperwork
+  'dues.remind': ALL, // WhatsApp reminder, mark reminded
+  'desk.view': ALL, // complaints, visitors, notice board
+  'desk.manage': ALL,
+  'expense.view': OWNER_MANAGER, // caretakers can't (brief §4)
+  'expense.manage': OWNER_MANAGER, // add, void with a reason
+  'reports.view': OWNER_MANAGER,
+  'activity.view': OWNER_MANAGER,
 };
 
 export function can(role, action) {

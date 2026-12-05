@@ -247,7 +247,7 @@ test('laptop: side menu, owner settings, focus follows navigation, skip link', a
   const { context, page, problems } = await open(LAPTOP);
   await signUp(page, { name: 'Meera Shah', pg: 'Lotus Girls PG' });
   const side = menu(page);
-  assert.equal(await side.getByRole('link').count(), 12, 'side menu lists every screen for the owner');
+  assert.equal(await side.getByRole('link').count(), 13, 'side menu lists every screen for the owner');
   await noSidewaysScroll(page, 'laptop home');
   await noA11yProblems(page, 'laptop home');
   await page.screenshot({ path: path.join(SHOTS, 'laptop-home.png') });
@@ -1210,5 +1210,210 @@ test('move-out: give notice with warnings, Move-out page, settle with live previ
 
   for (const p of [problems, visitor.problems, lap.problems]) assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), visitor.context.close(), lap.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('dues, desk, expenses, reports, activity and Home: the whole day of a PG owner', async () => {
+  const { context, page, problems } = await open(PHONE);
+  const sent = [];
+  await context.route('https://wa.me/**', (route) => {
+    sent.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<title>WhatsApp</title>' });
+  });
+  await signUp(page, { name: 'Kavita Joshi', pg: 'Sai Krupa PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](
+      `${base}/api${p.startsWith('/') && !p.startsWith('/staff') ? `/properties/${pid}${p}` : p}`,
+      { data },
+    );
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const now = new Date(Date.now() + 330 * 60_000);
+  const today = now.toISOString().slice(0, 10);
+  const ago = (n) => new Date(now.getTime() - n * 864e5).toISOString().slice(0, 10);
+  await page.request.patch(`${base}/api/properties/${pid}`, { data: { upi_id: 'saikrupa@okaxis' } });
+  const floor = await api('post', '/floors', { name: 'Ground' });
+  const room = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['G01'],
+    sharing: 3,
+    ac: false,
+    balcony: true,
+    attached_bath: true,
+    rent_per_bed: 650000,
+    elec_mode: 'none',
+  });
+  const beds = room.rooms[0].beds.map((b) => b.id);
+  const rahul = await api('post', '/tenants', {
+    name: 'Rahul Verma',
+    mobile: '9845022222',
+    move_in: ago(40),
+    bed_id: beds[0],
+  });
+  await api('post', '/tenants', {
+    name: 'Imran Shaikh',
+    mobile: '9845044444',
+    move_in: ago(40),
+    bed_id: beds[1],
+  });
+  await api('post', `/tenants/${rahul.id}/entries`, {
+    type: 'opening_dues',
+    amount: 650000,
+    date: ago(35),
+    note: 'Last month rent',
+    idempotency_key: 'e2e-dues-opening-0001',
+  });
+  await api('post', `/tenants/${rahul.id}/entries`, {
+    type: 'payment',
+    amount: 200000,
+    mode: 'cash',
+    date: today,
+    idempotency_key: 'e2e-dues-payment-0001',
+  });
+
+  // Home: live summary.
+  await page.goto(base + '/');
+  await page.getByRole('heading', { name: 'Highest dues' }).waitFor();
+  await page.getByText('Rahul Verma').first().waitFor();
+  await noSidewaysScroll(page, 'home');
+  await noA11yProblems(page, 'home');
+  await shot(page, 'phone-home.png');
+
+  // Dues: remind on WhatsApp, with the UPI ID; it is recorded.
+  await menu(page).getByRole('link', { name: 'More' }).click();
+  await page.getByRole('link', { name: 'Dues & reminders' }).click();
+  await heading(page, 'Dues & reminders').waitFor();
+  await page.getByText('35 days late').waitFor();
+  await page.getByText('Not reminded yet').waitFor();
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Remind Rahul Verma on WhatsApp' }).click();
+  await (await popup).waitForLoadState();
+  await page.getByText(/^Reminded /).waitFor();
+  const msg = decodeURIComponent(new URL(sent[0]).searchParams.get('text'));
+  assert.match(
+    msg,
+    /Hi Rahul, this is Sai Krupa PG\. Your pending amount is ₹4,500 for bed G01-1\. Please pay by UPI to saikrupa@okaxis/,
+  );
+  assert.match(sent[0], /wa\.me\/919845022222/);
+  await page.getByRole('heading', { name: 'Paperwork pending' }).waitFor();
+  await noSidewaysScroll(page, 'dues');
+  await noA11yProblems(page, 'dues');
+  await shot(page, 'phone-dues.png');
+
+  // Desk: complaint start → resolve; visitor in → out; notice.
+  await page.goto(base + '/desk');
+  await heading(page, 'Front desk').waitFor();
+  await page.getByRole('button', { name: '+ Complaint' }).click();
+  const cf = page.getByRole('form', { name: 'New complaint' });
+  await cf.getByLabel('Category').selectOption('plumbing');
+  await cf.getByLabel('Room').selectOption({ label: 'G01' });
+  await cf.getByLabel('What is wrong').fill('Bathroom tap leaking');
+  await cf.getByRole('button', { name: 'Log complaint' }).click();
+  await page.getByText('Bathroom tap leaking').waitFor();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByText('In progress', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '+ Visitor' }).click();
+  const vf = page.getByRole('form', { name: 'Visitor in' });
+  await vf.getByLabel('Visitor name').fill('Mr. Shaikh (father)');
+  await vf.getByLabel('Visiting').selectOption({ label: 'Imran Shaikh · G01-2' });
+  await vf.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByText('Inside', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '+ Notice' }).click();
+  const nf = page.getByRole('form', { name: 'Post a notice' });
+  await nf.getByLabel('Notice').fill('Water supply off on Sunday, 10 am to 1 pm.');
+  await nf.getByRole('button', { name: 'Post' }).click();
+  await page.getByText('Water supply off on Sunday, 10 am to 1 pm.').waitFor();
+  await noSidewaysScroll(page, 'desk');
+  await noA11yProblems(page, 'desk');
+  await shot(page, 'phone-desk.png');
+  await page.getByRole('button', { name: 'Resolve' }).click();
+  await page.getByText('Resolved', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Sign out Mr. Shaikh (father)' }).click();
+  await page.getByText('Inside', { exact: true }).waitFor({ state: 'detached' });
+
+  // Expenses: add, then void with a reason (stays on the list).
+  await page.goto(base + '/expenses');
+  await heading(page, 'Expenses').waitFor();
+  await page.getByRole('button', { name: '+ Add expense' }).click();
+  const ef = page.getByRole('form', { name: 'Add expense' });
+  await ef.getByLabel('Category').selectOption('food');
+  await ef.getByLabel('Amount').fill('1250');
+  await ef.getByLabel('Note').fill('Vegetables for the week');
+  await ef.getByRole('button', { name: 'Save expense' }).click();
+  await page.getByText('Vegetables for the week').waitFor();
+  await page.getByRole('button', { name: '+ Add expense' }).click();
+  await ef.getByLabel('Category').selectOption('repairs');
+  await ef.getByLabel('Amount').fill('800');
+  await ef.getByRole('button', { name: 'Save expense' }).click();
+  await page.getByText('Repairs & maintenance').first().waitFor();
+  await page
+    .locator('.card', { hasText: 'Repairs & maintenance' })
+    .getByRole('button', { name: 'Void' })
+    .click();
+  await page.getByLabel('Why void it?').fill('Paid by the building owner');
+  await page.getByRole('button', { name: 'Void expense' }).click();
+  await page.getByText('Paid by the building owner').waitFor();
+  await page.locator('.kpi', { hasText: 'Spent in' }).getByText('₹1,250').waitFor();
+  await noSidewaysScroll(page, 'expenses');
+  await noA11yProblems(page, 'expenses');
+  await shot(page, 'phone-expenses.png');
+
+  // Reports.
+  await page.goto(base + '/reports');
+  await heading(page, 'Reports').waitFor();
+  await page.getByRole('heading', { name: 'Occupancy by room type (today)' }).waitFor();
+  await page.getByRole('row', { name: /Non-AC · 3-sharing · balcony 3 2 0 1/ }).waitFor();
+  await noSidewaysScroll(page, 'reports');
+  await noA11yProblems(page, 'reports');
+  await shot(page, 'phone-reports.png');
+
+  // Activity log: every step above is there.
+  await page.goto(base + '/activity');
+  await heading(page, 'Activity log').waitFor();
+  for (const a of [
+    'Expense voided',
+    'Complaint updated',
+    'Visitor out',
+    'Notice posted',
+    'Reminded about dues',
+  ])
+    await page.getByText(a, { exact: true }).first().waitFor();
+  await noA11yProblems(page, 'activity');
+  await shot(page, 'phone-activity.png');
+
+  // A caretaker: dues and desk, but no expenses, reports or activity.
+  const care = newMobile();
+  await api('post', '/staff', {
+    name: 'Ramesh K',
+    mobile: care,
+    role: 'caretaker',
+    password: PASSWORD,
+    property_ids: [pid],
+  });
+  const c = await open(PHONE);
+  await signIn(c.page, care);
+  await menu(c.page).getByRole('link', { name: 'More' }).click();
+  await heading(c.page, 'More').waitFor();
+  await c.page.getByRole('link', { name: 'Front desk' }).waitFor();
+  for (const n of ['Expenses', 'Reports', 'Activity log'])
+    assert.equal(await c.page.getByRole('link', { name: n }).count(), 0, `caretaker sees no ${n}`);
+  await c.page.goto(base + '/expenses');
+  await c.page.getByText(/isn’t allowed/).waitFor();
+
+  // Laptop: Home and Reports side by side.
+  const lap = await open(LAPTOP);
+  await signIn(lap.page, me.user.mobile.replace(/^\+91/, ''));
+  await lap.page.getByRole('heading', { name: 'Coming up' }).waitFor();
+  await noA11yProblems(lap.page, 'laptop home');
+  await shot(lap.page, 'laptop-home-summary.png');
+  await lap.page.goto(base + '/reports');
+  await lap.page.getByRole('heading', { name: 'Profit and loss' }).waitFor();
+  await shot(lap.page, 'laptop-reports.png');
+
+  for (const p of [problems, c.problems, lap.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), c.context.close(), lap.context.close()]);
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });

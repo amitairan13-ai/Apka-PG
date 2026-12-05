@@ -31,6 +31,12 @@ const JUNK = [
 ];
 
 const FIELDS = [
+  'category',
+  'description',
+  'assignee_id',
+  'room_id',
+  'text',
+  'status',
   'notice_date',
   'last_day',
   'move_out',
@@ -160,7 +166,29 @@ test('junk in every field of every route never causes a server error', async () 
   assert.equal(gen.status, 201, JSON.stringify(gen.body));
   const bills = (await a.get(`${pg}/billing/${thisMonth}`)).body.bills;
   const iid = bills[0].id;
+  const cid = (await a.post(`${pg}/complaints`, { category: 'other', description: 'Fuzz complaint' })).body
+    .id;
+  const vid = (await a.post(`${pg}/visitors`, { name: 'Fuzz visitor' })).body.id;
+  const nid = (await a.post(`${pg}/notices`, { text: 'Fuzz notice' })).body.id;
+  const xid = (
+    await a.post(`${pg}/expenses`, {
+      date: todayIndia(),
+      category: 'other',
+      amount: 100,
+      idempotency_key: 'fuzz-expense-key-0001',
+    })
+  ).body.id;
   const routes = [
+    ['POST', `${pg}/tenants/${tid}/reminded`],
+    ['POST', `${pg}/complaints`],
+    ['POST', `${pg}/complaints/${cid}/status`],
+    ['POST', `${pg}/complaints/${cid}/assign`],
+    ['POST', `${pg}/visitors`],
+    ['POST', `${pg}/visitors/${vid}/out`],
+    ['POST', `${pg}/notices`],
+    ['POST', `${pg}/notices/${nid}/remove`],
+    ['POST', `${pg}/expenses`],
+    ['POST', `${pg}/expenses/${xid}/void`],
     ['POST', `${pg}/billing/${thisMonth}/generate`],
     ['POST', `${pg}/tenants/${tid}/notice`],
     ['POST', `${pg}/tenants/${tid}/notice/withdraw`],
@@ -227,10 +255,15 @@ test('junk in every field of every route never causes a server error', async () 
       `${pg}/billing/${id}`,
       `/r/${id}`,
       `${pg}/payments?from=${id}&q=${id}`,
+      `${pg}/expenses?month=${id}`,
+      `${pg}/reports?month=${id}`,
+      `${pg}/activity?before=${id}`,
+      `${pg}/complaints/${id}/status`,
     ]) {
       const r = await a.get(p);
       calls++;
-      assert.ok([400, 404].includes(r.status), `${p} → ${r.status}`);
+      const ok = [400, 404].includes(r.status) || (id === '1' && p.includes('/activity') && r.status === 200);
+      assert.ok(ok, `${p} → ${r.status}`);
     }
   }
   assert.ok(calls > 2000);

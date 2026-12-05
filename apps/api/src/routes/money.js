@@ -41,7 +41,7 @@ const NEEDS_REFERENCE = new Set(['upi', 'bank', 'cheque']);
 export const MAX_BACKDATE_DAYS = 60; // owner and manager
 export const CARETAKER_BACKDATE_DAYS = 1; // today or yesterday
 
-const idempotencyKey = z
+export const idempotencyKey = z
   .string({ error: 'Reload and try again' })
   .regex(/^[A-Za-z0-9_-]{16,64}$/, 'Reload and try again');
 export const amount = z
