@@ -4,6 +4,7 @@ export const ROLES = ['owner', 'manager', 'caretaker'];
 
 const ALL = new Set(ROLES);
 const OWNER = new Set(['owner']);
+const OWNER_MANAGER = new Set(['owner', 'manager']);
 
 export const PERMISSIONS = {
   'property.view': ALL,
@@ -13,6 +14,10 @@ export const PERMISSIONS = {
   'staff.manage': OWNER,
   'rooms.view': ALL, // bed map, floors, rooms
   'rooms.manage': OWNER, // add / edit / remove floors, rooms and beds ("setup", brief §4)
+  'tenant.view': ALL,
+  'tenant.manage': ALL, // add, edit, shift bed, cancel a booking, ID photos
+  'tenant.rent': OWNER_MANAGER, // a rent other than the room's, discounts (caretakers can't, §4)
+  'tenant.import': OWNER,
 };
 
 export function can(role, action) {

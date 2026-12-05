@@ -11,6 +11,9 @@ import { crossSiteGuard, loadUser } from './auth/middleware.js';
 import { authRoutes } from './routes/auth.js';
 import { propertyRoutes } from './routes/properties.js';
 import { roomRoutes } from './routes/rooms.js';
+import { tenantImportRoutes } from './routes/tenantImport.js';
+import { tenantRoutes } from './routes/tenants.js';
+import { createStorage } from './storage.js';
 import { staffRoutes } from './routes/staff.js';
 
 export const VERSION = '0.1.0';
@@ -26,9 +29,9 @@ function withTimeout(promise, ms, label) {
 }
 
 /**
- * @param {{ pool: import('pg').Pool, config: ReturnType<import('./config.js').loadConfig>, logger: any }} deps
+ * @param {{ pool: import('pg').Pool, config: ReturnType<import('./config.js').loadConfig>, logger: any, storage?: any }} deps
  */
-export function createApp({ pool, config, logger }) {
+export function createApp({ pool, config, logger, storage = createStorage(config) }) {
   const app = express();
   app.set('trust proxy', 1); // behind Render's proxy: req.ip is the real visitor
   app.set('etag', false);
@@ -79,6 +82,8 @@ export function createApp({ pool, config, logger }) {
   api.use('/auth', authRoutes({ pool, config }));
   api.use('/properties', propertyRoutes({ pool, config }));
   api.use('/properties/:propertyId', roomRoutes({ pool, config }));
+  api.use('/properties/:propertyId', tenantImportRoutes({ pool, config }));
+  api.use('/properties/:propertyId', tenantRoutes({ pool, config, storage }));
   api.use('/staff', staffRoutes({ pool, config }));
 
   api.use((req, _res, next) =>

@@ -1338,3 +1338,176 @@ p {
   font-weight: 700;
   color: var(--ink);
 }
+
+/* ── Milestone 3: tenants ── */
+.title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  margin: 4px 0 12px;
+  padding-bottom: 2px;
+}
+.tab {
+  font: inherit;
+  font-weight: 700;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tab[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+.search {
+  margin-bottom: 8px;
+}
+.grid2,
+.grid3 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+@media (min-width: 560px) {
+  .grid2 {
+    grid-template-columns: 1fr 1fr;
+  }
+  .grid3 {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+}
+.grid2 .field,
+.grid3 .field {
+  margin: 0;
+}
+.progress {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 4px;
+}
+.progress li {
+  border-top: 4px solid var(--line);
+}
+.progress li.done {
+  border-top-color: var(--ink);
+}
+.progress li.now {
+  border-top-color: var(--red);
+}
+.progress button {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 2px 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--mut);
+  cursor: pointer;
+}
+.progress li.now button {
+  color: var(--ink);
+}
+.progress button:focus-visible {
+  outline: 3px solid var(--red);
+  outline-offset: 2px;
+}
+.step-title {
+  margin-top: 8px;
+}
+.step-title:focus {
+  outline: none;
+}
+.step-nav {
+  display: flex;
+  gap: 10px;
+}
+.step-nav > * {
+  flex: 1 1 0;
+}
+.notice-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  margin: 8px 0;
+}
+.notice-info p {
+  margin: 0;
+}
+.file-btn {
+  position: relative;
+  cursor: pointer;
+}
+.file-btn:focus-within {
+  outline: 3px solid var(--red);
+  outline-offset: 2px;
+}
+.photo-pick,
+.id-photo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0;
+}
+.id-photos {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  margin-top: 12px;
+}
+.id-photo {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.id-thumb {
+  display: block;
+  width: 140px;
+  max-width: 100%;
+  height: 96px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+.history {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border-top: 1px solid var(--line);
+}
+.history li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.actions {
+  margin: 16px 0 4px;
+}
+.points.numbered {
+  list-style: decimal;
+  padding-left: 22px;
+}
+.points.numbered li {
+  display: list-item;
+}

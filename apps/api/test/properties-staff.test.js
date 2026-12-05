@@ -92,7 +92,7 @@ test('staff: caretaker and manager see only their PGs and none of the owner-only
     careMe.properties.map((p) => p.id),
     [p1],
   );
-  assert.deepEqual(careMe.permissions, ['property.view', 'rooms.view']);
+  assert.deepEqual(careMe.permissions, ['property.view', 'rooms.view', 'tenant.view', 'tenant.manage']);
   assert.equal((await care.a.get(`/properties/${p2}`)).status, 404, 'not assigned = invisible');
   assert.equal((await mgr.a.get('/properties')).body.length, 2);
 

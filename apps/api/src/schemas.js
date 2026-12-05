@@ -37,7 +37,7 @@ export const mobile = z
  * Optional field: missing = leave unchanged (undefined), empty = clear it (null),
  * otherwise `parse` returns the stored value or null when invalid (then `message` is shown).
  */
-const optionalField = (parse, message) =>
+export const optionalField = (parse, message) =>
   z
     .string()
     .max(300, message)
@@ -52,6 +52,12 @@ const optionalField = (parse, message) =>
       }
       return out;
     });
+
+/** Optional Indian mobile (guardian, emergency contact). */
+export const mobileOrEmpty = optionalField((v) => {
+  const d = v.replace(/[\s\-().]/g, '').replace(/^(\+91|0091|91(?=\d{10}$)|0(?=\d{10}$))/, '');
+  return /^[6-9]\d{9}$/.test(d) ? `+91${d}` : null;
+}, 'Enter a 10-digit Indian mobile number');
 
 /** Landline or mobile for a PG's phone (10 digits incl. STD code). */
 export const phoneOrEmpty = optionalField((v) => {

@@ -44,7 +44,11 @@ export function useForm(initial) {
     });
   };
 
-  return { values, setValues, set, errors, formError, busy, submit, formRef };
+  /** Clears the messages of fields the screen filled in by itself (e.g. rent from the chosen bed). */
+  const clearErrors = (...names) =>
+    setErrors((old) => Object.fromEntries(Object.entries(old).filter(([k]) => !names.includes(k))));
+
+  return { values, setValues, set, errors, formError, busy, submit, formRef, clearErrors };
 }
 
 let idSeq = 0;
@@ -195,5 +199,58 @@ export function ConfirmButton({ children, confirmText, yes, onConfirm, tone = 'd
         </button>
       </div>
     </div>
+  );
+}
+
+// ── Choice rows, selects and rupee amounts ──────────────────────────────
+export function Segmented({ legend, name, value, options, onChange, error }) {
+  return (
+    <fieldset class={`field seg${error ? ' has-error' : ''}`}>
+      <legend>{legend}</legend>
+      <div class="seg-row">
+        {options.map(([v, label]) => (
+          <label key={String(v)} class="seg-opt">
+            <input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+      {error && <p class="err">{error}</p>}
+    </fieldset>
+  );
+}
+
+export function SelectField({ label, value, onChange, error, children, hint, optional }) {
+  return (
+    <Field label={label} error={error} hint={hint} optional={optional}>
+      {(a) => (
+        <select class="input" value={value} onChange={(e) => onChange(e.currentTarget.value)} {...a}>
+          {children}
+        </select>
+      )}
+    </Field>
+  );
+}
+
+export function RupeeField({ label, value, onInput, error, hint, optional, disabled }) {
+  return (
+    <Field label={label} error={error} hint={hint} optional={optional}>
+      {(a) => (
+        <div class="prefixed">
+          <span class="prefix" aria-hidden="true">
+            ₹
+          </span>
+          <input
+            class="input"
+            inputMode="decimal"
+            value={value}
+            onInput={onInput}
+            maxLength={14}
+            disabled={disabled}
+            {...a}
+          />
+        </div>
+      )}
+    </Field>
   );
 }

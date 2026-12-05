@@ -19,8 +19,20 @@ const fields = {
   gstin: gstinOrEmpty,
   upi_id: upiOrEmpty,
 };
+const whole = (label, min, max) =>
+  z
+    .number({ error: `${label}: enter a number` })
+    .int(`${label}: enter a whole number`)
+    .min(min, `${label} must be ${min} to ${max}`)
+    .max(max, `${label} must be ${min} to ${max}`);
 const createBody = z.object(fields);
-const editBody = z.object({ ...fields, name: fields.name.optional() });
+const editBody = z.object({
+  ...fields,
+  name: fields.name.optional(),
+  default_notice_days: whole('Notice period', 0, 180).optional(),
+  default_agreement_months: whole('Agreement length', 1, 60).optional(),
+  default_lock_in_months: whole('Lock-in', 0, 60).optional(),
+});
 
 const nameTaken = () => {
   const message = 'You already have a PG with this name';

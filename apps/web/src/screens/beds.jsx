@@ -34,10 +34,10 @@ export function BedMap() {
   const s = useSession();
   const pg = currentProperty(s);
   if (!pg) return null;
-  return <BedMapInner key={pg.id} pg={pg} owner={can(s, 'rooms.manage')} />;
+  return <BedMapInner key={pg.id} pg={pg} owner={can(s, 'rooms.manage')} canAdd={can(s, 'tenant.manage')} />;
 }
 
-function BedMapInner({ pg, owner }) {
+function BedMapInner({ pg, owner, canAdd }) {
   const d = useLoad(roomsPath(pg.id));
   return (
     <>
@@ -64,7 +64,7 @@ function BedMapInner({ pg, owner }) {
           )}
         </div>
       ) : (
-        <MapBody data={d.data} owner={owner} />
+        <MapBody data={d.data} owner={owner} canAdd={canAdd} />
       )}
     </>
   );
@@ -93,7 +93,7 @@ export function Kpis({ totals }) {
   );
 }
 
-function MapBody({ data, owner }) {
+function MapBody({ data, owner, canAdd }) {
   const [f, setF] = useState(NO_FILTER);
   const [picked, setPicked] = useState(null);
   const set = (k) => (e) => {
@@ -195,6 +195,7 @@ function MapBody({ data, owner }) {
                     picked={picked}
                     onPick={setPicked}
                     owner={owner}
+                    canAdd={canAdd}
                   />
                 ))}
               </div>
@@ -209,7 +210,7 @@ function MapBody({ data, owner }) {
   );
 }
 
-function RoomCard({ room, vacantOnly, picked, onPick, owner }) {
+function RoomCard({ room, vacantOnly, picked, onPick, owner, canAdd }) {
   const bed = room.beds.find((b) => b.id === picked);
   return (
     <div class="room">
@@ -247,6 +248,21 @@ function RoomCard({ room, vacantOnly, picked, onPick, owner }) {
             {ELEC[room.elec_mode][0].toLowerCase()}
             {room.elec_mode === 'fixed' ? ` (${formatRupees(room.elec_fixed_per_bed)} a bed)` : ''}.
           </p>
+          {bed.tenant ? (
+            <p>
+              <Link href={`/tenants/${bed.tenant.id}`} class="link-btn">
+                {bed.tenant.name}
+              </Link>
+            </p>
+          ) : (
+            canAdd && (
+              <p>
+                <Link href={`/tenants/new?bed=${bed.id}`} class="btn btn-small">
+                  Add tenant to {bed.label}
+                </Link>
+              </p>
+            )
+          )}
           {owner && (
             <Link href={`/settings/rooms/${room.id}`} class="link-btn">
               Edit room {room.room_no}

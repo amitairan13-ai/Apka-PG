@@ -23,13 +23,7 @@ export const SECTIONS = [
     icon: 'users',
     primary: true,
     group: 'Daily',
-    milestone: 3,
-    blurb: 'Everyone staying with you, with their bed, rent, deposit, agreement and documents.',
-    points: [
-      'Add a tenant with guardian, emergency contact and ID photo',
-      'Future move-ins as bookings',
-      'Shift bed, revise rent, import your existing tenants from Excel',
-    ],
+    ready: true,
   },
   {
     path: '/payments',
@@ -134,6 +128,11 @@ const EXTRA = [
   { path: '/settings/staff/new', label: 'Add staff', parent: '/settings' },
   { path: /^\/settings\/staff\/[^/]+$/, label: 'Staff member', parent: '/settings' },
   { path: '/settings/rooms', label: 'Rooms & beds', parent: '/settings' },
+  { path: '/tenants/new', label: 'Add tenant', parent: '/tenants' },
+  { path: '/tenants/import', label: 'Import tenants', parent: '/tenants' },
+  { path: /^\/tenants\/[^/]+\/edit$/, label: 'Edit tenant', parent: '/tenants' },
+  { path: /^\/tenants\/[^/]+\/shift$/, label: 'Shift bed', parent: '/tenants' },
+  { path: /^\/tenants\/[^/]+$/, label: 'Tenant', parent: '/tenants' },
   { path: '/settings/rooms/new', label: 'Add rooms', parent: '/settings' },
   { path: /^\/settings\/rooms\/[^/]+$/, label: 'Room', parent: '/settings' },
 ];

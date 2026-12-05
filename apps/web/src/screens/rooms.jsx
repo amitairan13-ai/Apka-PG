@@ -2,7 +2,16 @@
 // The PG is the one picked in the header.
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
-import { ConfirmButton, Field, FormError, Submit, TextField, useForm } from '../forms.jsx';
+import {
+  ConfirmButton,
+  FormError,
+  RupeeField,
+  Segmented,
+  SelectField,
+  Submit,
+  TextField,
+  useForm,
+} from '../forms.jsx';
 import { Icon } from '../icons.jsx';
 import { formatRupees, parseRupees, rupeesInput } from '../money.js';
 import { Link, navigate } from '../router.jsx';
@@ -280,51 +289,6 @@ function AddFloor({ pg, floors, reload }) {
         </Submit>
       </form>
     </>
-  );
-}
-
-// ── Pieces of the room form ──────────────────────────────────────────────
-function Segmented({ legend, name, value, options, onChange, error }) {
-  return (
-    <fieldset class={`field seg${error ? ' has-error' : ''}`}>
-      <legend>{legend}</legend>
-      <div class="seg-row">
-        {options.map(([v, label]) => (
-          <label key={String(v)} class="seg-opt">
-            <input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} />
-            <span>{label}</span>
-          </label>
-        ))}
-      </div>
-      {error && <p class="err">{error}</p>}
-    </fieldset>
-  );
-}
-
-function SelectField({ label, value, onChange, error, children, hint }) {
-  return (
-    <Field label={label} error={error} hint={hint}>
-      {(a) => (
-        <select class="input" value={value} onChange={(e) => onChange(e.currentTarget.value)} {...a}>
-          {children}
-        </select>
-      )}
-    </Field>
-  );
-}
-
-function RupeeField({ label, value, onInput, error, hint }) {
-  return (
-    <Field label={label} error={error} hint={hint}>
-      {(a) => (
-        <div class="prefixed">
-          <span class="prefix" aria-hidden="true">
-            ₹
-          </span>
-          <input class="input" inputMode="decimal" value={value} onInput={onInput} maxLength={14} {...a} />
-        </div>
-      )}
-    </Field>
   );
 }
 

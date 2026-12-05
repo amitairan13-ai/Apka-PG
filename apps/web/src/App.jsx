@@ -12,6 +12,8 @@ import { Account } from './screens/account.jsx';
 import { SignIn, SignUp } from './screens/auth.jsx';
 import { BedMap, Kpis } from './screens/beds.jsx';
 import { RoomAdd, RoomEdit, RoomsSetup } from './screens/rooms.jsx';
+import { TenantImport } from './screens/tenantImport.jsx';
+import { ShiftBed, TenantAdd, TenantEdit, TenantPage, TenantsList } from './screens/tenants.jsx';
 import { PgForm, SettingsHome, StaffForm } from './screens/settings.jsx';
 import { roomsPath } from './rooms.js';
 import { useLoad } from './useLoad.js';
@@ -82,6 +84,7 @@ function HomeInner({ health, onRetry, s, pg }) {
   const setup = useLoad(pg ? roomsPath(pg.id) : null);
   const totals = setup.data?.totals;
   const hasRooms = totals?.beds > 0;
+  const hasTenants = totals?.occupied + totals?.booked > 0;
   const steps = [
     { done: true, title: 'Add your PG', text: 'Name, address and UPI ID', href: owner ? '/settings' : null },
     owner && {
@@ -101,7 +104,15 @@ function HomeInner({ health, onRetry, s, pg }) {
       href: owner && !hasRooms ? '/settings/rooms' : '/beds',
       ready: true,
     },
-    { title: 'Add your tenants', text: 'Or import them from Excel', href: '/tenants' },
+    {
+      done: hasTenants,
+      title: 'Add your tenants',
+      text: hasTenants
+        ? `${totals.occupied} staying${totals.booked ? `, ${totals.booked} booked` : ''}`
+        : 'Or import them from Excel',
+      href: hasTenants ? '/tenants' : '/tenants/new',
+      ready: true,
+    },
     { title: 'Collect your first rent', text: 'Cash, UPI, bank, card or cheque', href: '/payments' },
   ].filter(Boolean);
   return (
@@ -316,11 +327,13 @@ function SignedInApp({ path, s, health, recheck }) {
   const mainRef = useScreenChange(path, title);
 
   const moreItems = visible.filter((x) => !x.primary);
+  const primaryParent = visible.some((x) => x.primary && x.path === section?.parent);
   const isActive = (p) => {
     if (p === path) return true;
+    if (primaryParent) return p === section.parent; // e.g. a tenant's page lights up "Tenants"
     if (p === MORE.path) {
       if (!section || section === MORE || section.primary) return false;
-      return !!section.extra || moreItems.some((x) => x.path === section.path);
+      return Boolean(section.extra) || moreItems.some((x) => x.path === section.path);
     }
     return false;
   };
@@ -328,12 +341,25 @@ function SignedInApp({ path, s, health, recheck }) {
 
   let screen;
   const m = path.match(/^\/settings\/(pgs|staff|rooms)\/([^/]+)$/);
+  const t = path.match(/^\/tenants\/([0-9a-f-]{36})(?:\/(edit|shift))?$/);
   if (path === '/') screen = <Home health={health} onRetry={recheck} s={s} />;
   else if (path === '/account') screen = <Account />;
   else if (path === '/settings') screen = <SettingsHome />;
   else if (m && m[1] === 'pgs') screen = <PgForm id={m[2] === 'new' ? null : m[2]} />;
   else if (m && m[1] === 'staff') screen = <StaffForm id={m[2] === 'new' ? null : m[2]} />;
   else if (path === '/beds') screen = <BedMap />;
+  else if (path === '/tenants') screen = <TenantsList />;
+  else if (path === '/tenants/new') screen = <TenantAdd />;
+  else if (path === '/tenants/import') screen = <TenantImport />;
+  else if (t)
+    screen =
+      t[2] === 'edit' ? (
+        <TenantEdit id={t[1]} />
+      ) : t[2] === 'shift' ? (
+        <ShiftBed id={t[1]} />
+      ) : (
+        <TenantPage id={t[1]} />
+      );
   else if (path === '/settings/rooms') screen = <RoomsSetup />;
   else if (path === '/settings/rooms/new') screen = <RoomAdd />;
   else if (m && m[1] === 'rooms') screen = <RoomEdit id={m[2]} />;

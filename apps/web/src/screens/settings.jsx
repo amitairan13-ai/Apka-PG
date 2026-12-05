@@ -178,8 +178,23 @@ function PgFormInner({ pg }) {
     phone: shortPhone(pg?.phone),
     gstin: pg?.gstin || '',
     upi_id: pg?.upi_id || '',
+    default_notice_days: String(pg?.default_notice_days ?? 30),
+    default_agreement_months: String(pg?.default_agreement_months ?? 11),
+    default_lock_in_months: String(pg?.default_lock_in_months ?? 0),
   });
-  const save = (v) => (pg ? api('PATCH', `/properties/${pg.id}`, v) : api('POST', '/properties', v));
+  const DEFAULTS = ['default_notice_days', 'default_agreement_months', 'default_lock_in_months'];
+  const save = (v) => {
+    const body = { ...v };
+    const errors = {};
+    for (const k of DEFAULTS) {
+      if (!pg) delete body[k];
+      else if (!/^\d{1,3}$/.test(String(v[k]).trim())) errors[k] = 'Enter a whole number';
+      else body[k] = Number(v[k]);
+    }
+    if (Object.keys(errors).length)
+      return Promise.resolve({ ok: false, status: 400, error: null, fields: errors, data: null });
+    return pg ? api('PATCH', `/properties/${pg.id}`, body) : api('POST', '/properties', body);
+  };
   return (
     <>
       <BackLink href="/settings" />
@@ -252,6 +267,37 @@ function PgFormInner({ pg }) {
           spellcheck={false}
           maxLength={20}
         />
+        {pg && (
+          <fieldset class="field">
+            <legend>Defaults for new tenants</legend>
+            <div class="grid3">
+              <TextField
+                label="Notice (days)"
+                inputMode="numeric"
+                value={f.values.default_notice_days}
+                onInput={f.set('default_notice_days')}
+                error={f.errors.default_notice_days}
+                maxLength={3}
+              />
+              <TextField
+                label="Yearly agreement (months)"
+                inputMode="numeric"
+                value={f.values.default_agreement_months}
+                onInput={f.set('default_agreement_months')}
+                error={f.errors.default_agreement_months}
+                maxLength={2}
+              />
+              <TextField
+                label="Lock-in (months)"
+                inputMode="numeric"
+                value={f.values.default_lock_in_months}
+                onInput={f.set('default_lock_in_months')}
+                error={f.errors.default_lock_in_months}
+                maxLength={2}
+              />
+            </div>
+          </fieldset>
+        )}
         <Submit busy={f.busy}>{pg ? 'Save changes' : 'Add PG'}</Submit>
       </form>
     </>

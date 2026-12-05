@@ -56,6 +56,23 @@ const FIELDS = [
   'elec_mode',
   'elec_fixed_per_bed',
   'version',
+  'move_in',
+  'bed_id',
+  'rent',
+  'monthly_discount',
+  'deposit_agreed',
+  'agreement_type',
+  'agreement_start',
+  'agreement_end',
+  'id_type',
+  'id_number',
+  'guardian_mobile',
+  'notice_days',
+  'date',
+  'reason',
+  'headers',
+  'rows',
+  'dry_run',
 ];
 
 test('junk in every field of every route never causes a server error', async () => {
@@ -82,7 +99,21 @@ test('junk in every field of every route never causes a server error', async () 
   });
   assert.equal(room.status, 201);
   const roomId = room.body.rooms[0].id;
+  const bedId = room.body.rooms[0].beds[0].id;
+  const tenant = await a.post(`${pg}/tenants`, {
+    name: 'Fuzz Tenant',
+    mobile: '9000000002',
+    move_in: '2026-11-01',
+    bed_id: bedId,
+  });
+  assert.equal(tenant.status, 201);
+  const tid = tenant.body.id;
   const routes = [
+    ['POST', `${pg}/tenants`],
+    ['PATCH', `${pg}/tenants/${tid}`],
+    ['POST', `${pg}/tenants/${tid}/shift`],
+    ['POST', `${pg}/tenants/import`],
+    ['POST', `${pg}/tenants/${tid}/cancel`],
     ['POST', '/auth/signup'],
     ['POST', '/auth/login'],
     ['POST', '/auth/change-password'],

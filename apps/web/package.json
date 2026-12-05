@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.0",
-    "preact": "^10.27.0"
+    "preact": "^10.27.0",
+    "read-excel-file": "^9.3.22"
   },
   "devDependencies": {
     "@preact/preset-vite": "^2.10.6",

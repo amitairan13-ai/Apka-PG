@@ -1,16 +1,39 @@
-// Who is in which bed. Milestone 2 has no tenants yet, so every bed is vacant; milestone 3
-// (tenants, bed_stays) fills these in. Every rule that must not touch an occupied bed — shrinking
-// a room, removing a room or floor — already asks these functions, so it stays safe then.
+// Who is in which bed. A bed is taken from a stay's first day until the day the tenant leaves it.
+// Every rule that must not touch a taken bed (shrinking or removing a room, giving the bed to
+// someone else) asks these functions; the database's exclusion constraint is the final guard.
+import { todayIndia } from './dates.js';
 
-/** Ids (from `bedIds`) of beds with a current or booked tenant. */
-export async function occupiedBedIds(_db, _bedIds) {
-  return new Set();
+/** Ids (from `bedIds`) with a current or future stay — someone staying, or booked in. */
+export async function occupiedBedIds(db, bedIds, today = todayIndia()) {
+  if (!bedIds.length) return new Set();
+  const { rows } = await db.query(
+    `SELECT DISTINCT s.bed_id FROM bed_stays s
+      WHERE s.bed_id = ANY($1::uuid[]) AND NOT s.voided AND (s.to_date IS NULL OR s.to_date > $2)`,
+    [bedIds, today],
+  );
+  return new Set(rows.map((r) => r.bed_id));
 }
 
 /**
- * Status of every bed of a PG: Map bedId → { status: 'occupied' | 'notice' | 'booked', tenant, dues }.
- * Beds missing from the map are vacant.
+ * Status of every bed of a PG: Map bedId → { status, tenant: { id, name }, dues }.
+ * status: 'occupied' (staying today), 'notice' (staying, has given notice), 'booked' (moves in later).
+ * Beds missing from the map are vacant today.
  */
-export async function bedStatuses(_db, _propertyId) {
-  return new Map();
+export async function bedStatuses(db, propertyId, today = todayIndia()) {
+  const { rows } = await db.query(
+    `SELECT s.bed_id, s.from_date, t.id, t.name, t.notice_date
+       FROM bed_stays s JOIN tenants t ON t.id = s.tenant_id
+      WHERE s.property_id = $1 AND NOT s.voided AND t.status = 'active'
+        AND (s.to_date IS NULL OR s.to_date > $2)
+      ORDER BY s.from_date`,
+    [propertyId, today],
+  );
+  const map = new Map();
+  for (const r of rows) {
+    const here = r.from_date <= today;
+    const status = here ? (r.notice_date ? 'notice' : 'occupied') : 'booked';
+    if (map.has(r.bed_id)) continue; // ordered by date: whoever is there first (today) wins
+    map.set(r.bed_id, { status, tenant: { id: r.id, name: r.name }, dues: false, from: r.from_date });
+  }
+  return map;
 }

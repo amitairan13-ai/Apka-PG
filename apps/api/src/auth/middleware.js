@@ -7,9 +7,9 @@ import { COOKIE, findSession, readCookie } from './sessions.js';
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
- * Blocks requests forged by other websites. A change (POST/PATCH/…) must be JSON — a plain
- * HTML form on another site can't send that — and, when the browser says where it came from,
- * that must be this site.
+ * Blocks requests forged by other websites. A change (POST/PATCH/…) must be JSON or an image
+ * upload — a plain HTML form on another site can send neither — and, when the browser says where
+ * it came from, that must be this site.
  */
 export function crossSiteGuard(req, _res, next) {
   if (SAFE.has(req.method)) return next();
@@ -23,7 +23,7 @@ export function crossSiteGuard(req, _res, next) {
     }
     if (host !== req.get('host')) return next(new AppError(403, 'CROSS_SITE', 'Request blocked'));
   }
-  if (!req.is('application/json')) {
+  if (!req.is(['application/json', 'image/jpeg', 'image/png', 'image/webp'])) {
     return next(new AppError(415, 'JSON_ONLY', 'Send the request as JSON'));
   }
   return next();

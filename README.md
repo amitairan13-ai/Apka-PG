@@ -12,6 +12,10 @@ Clickable design: [`docs/prototype.html`](docs/prototype.html). Stack and rules:
 - **Milestone 2 — rooms & beds:** floors (add, rename, reorder, remove), rooms (one or many in a row,
   1–15 sharing, AC, balcony, bathroom, rent per bed, electricity mode), beds made automatically
   (`101-1`, `101-2`…), bed map with filters and vacant beds by room type, occupancy on Home.
+- **Milestone 3 — tenants:** add a tenant in 4 steps (draft kept on the phone), bookings (future
+  move-in), tenant page with call / WhatsApp, edit, bed shift, cancel with reason, private ID photos
+  (R2 or database), Excel / CSV import with preview (all-or-nothing), PG defaults for notice,
+  agreement length and lock-in.
 
 ## Run it on your computer
 

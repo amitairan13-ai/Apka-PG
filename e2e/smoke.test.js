@@ -477,3 +477,203 @@ test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only
   await Promise.all([context.close(), staff.context.close(), lap.context.close()]);
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });
+
+// A real 2×2 PNG, as a phone camera file would be (the app turns it into a JPEG before upload).
+const PHOTO = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('tenants: add in steps (draft kept), photo, booking from the bed map, shift, cancel, import', async () => {
+  const { context, page, problems } = await open(PHONE);
+  await signUp(page, { name: 'Kavita Joshi', pg: 'Om Sai PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const floor = await (
+    await page.request.post(`${base}/api/properties/${pid}/floors`, { data: { name: 'Ground' } })
+  ).json();
+  const rooms = await page.request.post(`${base}/api/properties/${pid}/rooms`, {
+    data: {
+      floor_id: floor.id,
+      room_nos: ['101', '102'],
+      sharing: 3,
+      ac: true,
+      balcony: false,
+      attached_bath: true,
+      rent_per_bed: 800000,
+      elec_mode: 'meter',
+    },
+  });
+  assert.equal(rooms.status(), 201);
+
+  // Empty list → add a tenant.
+  await menu(page).getByRole('link', { name: 'Tenants' }).click();
+  await heading(page, 'Tenants').waitFor();
+  await page.getByText('No tenants yet.').waitFor();
+  await noA11yProblems(page, 'tenants empty');
+  await page.getByRole('link', { name: 'Add tenant' }).click();
+  await heading(page, 'Add tenant').waitFor();
+
+  // Draft: type a name, leave, come back — still there.
+  await page.getByLabel('Full name').fill('Ananya Iyer');
+  await page.waitForTimeout(600);
+  await page.goto(base + '/tenants');
+  await heading(page, 'Tenants').waitFor();
+  await page.goto(base + '/tenants/new');
+  await page.getByText('Your unfinished form was kept on this phone.').waitFor();
+  assert.equal(await page.getByLabel('Full name').inputValue(), 'Ananya Iyer');
+
+  // Jump to the end and save: the problems take us back to the right step.
+  await page.getByRole('button', { name: /Step 4/ }).click();
+  await page.getByRole('button', { name: 'Add tenant' }).click();
+  await page.getByRole('heading', { name: '1. Person' }).waitFor();
+  await page.getByText('Enter a 10-digit Indian mobile number').waitFor();
+  await page.getByLabel('Mobile number').fill('98450 12345');
+  await page.getByLabel('Guardian’s mobile').fill('9845098450');
+  await noSidewaysScroll(page, 'add tenant step 1');
+  await noA11yProblems(page, 'add tenant step 1');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-add-tenant-1.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('heading', { name: '2. Bed & dates' }).waitFor();
+  await page.getByLabel('Bed').selectOption({ label: '101-1 · Triple · AC · Attached bath · ₹8,000' });
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('heading', { name: '3. Rent & agreement' }).waitFor();
+  assert.equal(await page.getByLabel('Rent per month').inputValue(), '8000', 'room rent filled in');
+  assert.equal(
+    await page.getByText('Enter the rent').count(),
+    0,
+    'no leftover message once the rent is filled in',
+  );
+  await page.getByLabel('Deposit agreed').fill('16,000');
+  await page.getByText('Yearly', { exact: true }).click();
+  await page.getByText(/Leave empty for 11 months/).waitFor();
+  await noA11yProblems(page, 'add tenant step 3');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-add-tenant-3.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('heading', { name: '4. ID' }).waitFor();
+  await page.getByLabel('ID type').selectOption('aadhaar');
+  await page.getByLabel('ID number').fill('1234 5678 9012');
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: PHOTO });
+  await page.getByAltText('Front preview').waitFor();
+  await noA11yProblems(page, 'add tenant step 4');
+  await page.getByRole('button', { name: 'Add tenant' }).click();
+  await page.getByText('Ananya Iyer added to bed 101-1').waitFor();
+  await heading(page, 'Ananya Iyer').waitFor();
+  await page.getByText('Aadhaar XXXX XXXX 9012').waitFor();
+  const img = page.getByAltText('ID front of Ananya Iyer');
+  await img.waitFor();
+  await page.waitForFunction(() => document.querySelector('.id-thumb')?.naturalWidth > 0);
+  await noSidewaysScroll(page, 'tenant page');
+  await noA11yProblems(page, 'tenant page');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-tenant-page.png'), fullPage: true });
+
+  // The draft is gone after saving.
+  await page.goto(base + '/tenants/new');
+  await page.getByRole('heading', { name: '1. Person' }).waitFor();
+  assert.equal(await page.getByText('Your unfinished form was kept').count(), 0);
+
+  // Booking from the bed map: tap a vacant bed → "Add tenant to 102-1" with the bed already chosen.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await page.getByRole('button', { name: 'Bed 101-1, Occupied, Ananya Iyer' }).waitFor();
+  await page.getByRole('button', { name: 'Bed 102-1, Vacant' }).click();
+  await page.getByRole('link', { name: 'Add tenant to 102-1' }).click();
+  await page.getByLabel('Full name').fill('Rohan Das');
+  await page.getByLabel('Mobile number').fill('9845054321');
+  await page.getByRole('button', { name: 'Next' }).click();
+  assert.equal(
+    await page.getByLabel('Bed').evaluate((s) => s.options[s.selectedIndex].text),
+    '102-1 · Triple · AC · Attached bath · ₹8,000',
+  );
+  const future = await page.evaluate(() => {
+    const d = new Date(Date.now() + 330 * 60000 + 10 * 86400000);
+    return d.toISOString().slice(0, 10);
+  });
+  await page.getByLabel('Move-in date').fill(future);
+  await page.getByText('A future date: this is a booking.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Book bed' }).click();
+  await page.getByText('Rohan Das booked into bed 102-1').waitFor();
+
+  // Shift Ananya to 101-3.
+  await page.goto(base + '/tenants');
+  await page.getByRole('link', { name: /Ananya Iyer/ }).click();
+  await page.getByRole('link', { name: 'Shift bed' }).click();
+  await heading(page, 'Shift Ananya Iyer').waitFor();
+  await page.getByLabel('New bed').selectOption({ label: '101-3 · Triple · AC · Attached bath · ₹8,000' });
+  await noA11yProblems(page, 'shift bed');
+  await page.getByRole('button', { name: 'Shift bed' }).click();
+  await page.getByText('Ananya Iyer moves to bed 101-3').waitFor();
+  await heading(page, 'Ananya Iyer').waitFor();
+
+  // Cancel Rohan's booking.
+  await page.goto(base + '/tenants');
+  await page.getByRole('button', { name: 'Booked' }).click();
+  await page.getByRole('link', { name: /Rohan Das/ }).click();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByRole('button', { name: 'Yes, cancel' }).click();
+  await page
+    .getByText('Enter the reason', { exact: false })
+    .or(page.getByText('Reason is required'))
+    .first()
+    .waitFor();
+  await page.getByLabel('Reason').fill('Changed plans');
+  await page.getByRole('button', { name: 'Yes, cancel' }).click();
+  await page.getByText('Rohan Das cancelled. The bed is free.').waitFor();
+  await page.getByText('Cancelled: Changed plans').waitFor();
+
+  // Import: a file with a problem → list; fixed file → preview → import.
+  await page.goto(base + '/tenants/import');
+  await heading(page, 'Import tenants').waitFor();
+  const csv = (rows) => Buffer.from(['Name,Mobile,Room,Bed,Move-in date,Rent', ...rows].join('\n'));
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'tenants.csv',
+    mimeType: 'text/csv',
+    buffer: csv(['Meera K,9845011122,102,2,01-11-2026,7500', 'Bad Room,9845011133,999,1,01-11-2026,']),
+  });
+  await page.getByText('Room 999 doesn’t exist in this PG').waitFor();
+  await noA11yProblems(page, 'import errors');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-import-errors.png'), fullPage: true });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'tenants.csv',
+    mimeType: 'text/csv',
+    buffer: csv(['Meera K,9845011122,102,2,01-11-2026,7500', 'Sana Ali,9845011133,102,3,01-11-2026,']),
+  });
+  await page.getByRole('heading', { name: '2 tenants ready' }).waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-import-preview.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Import 2 tenants' }).click();
+  await page.getByText('2 tenants imported').waitFor();
+  await heading(page, 'Tenants').waitFor();
+  await page.getByRole('link', { name: /Sana Ali/ }).waitFor();
+  assert.equal(await page.locator('.menu-list li').count(), 3);
+  await noSidewaysScroll(page, 'tenants list');
+  await noA11yProblems(page, 'tenants list');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-tenants.png'), fullPage: true });
+
+  // Bed map now shows names.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await page.getByRole('button', { name: 'Bed 101-3, Occupied, Ananya Iyer' }).waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-bed-map-tenants.png'), fullPage: true });
+
+  // A caretaker can add tenants but the rent is the room's.
+  const care = newMobile();
+  await page.request.post(`${base}/api/staff`, {
+    data: { name: 'Raju', mobile: care, role: 'caretaker', password: PASSWORD, property_ids: [pid] },
+  });
+  const staff = await open(PHONE);
+  await signIn(staff.page, care);
+  await heading(staff.page, 'Om Sai PG').waitFor();
+  await staff.page.goto(base + '/tenants/new');
+  await staff.page.getByRole('button', { name: /Step 3/ }).click();
+  assert.equal(await staff.page.getByLabel('Rent per month').isDisabled(), true);
+  assert.equal(await staff.page.getByLabel('Monthly discount').count(), 0);
+  await staff.page.goto(base + '/tenants/import');
+  await staff.page.getByText('Only the PG owner can change settings').waitFor();
+
+  for (const p of [problems, staff.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), staff.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
