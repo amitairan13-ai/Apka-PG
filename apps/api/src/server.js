@@ -6,6 +6,7 @@ import { ConfigError, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { migrate } from './db/migrate.js';
 import { createPool } from './db/pool.js';
+import { cleanup } from './auth/limits.js';
 
 const logger = createLogger({ silent: process.env.NODE_ENV === 'test' && !process.env.LOG_IN_TESTS });
 
@@ -39,6 +40,14 @@ async function main() {
   const server = app.listen(config.port, () =>
     logger.info('Apka PG started', { port: config.port, env: config.env }),
   );
+  // Hourly housekeeping (old sign-in attempts, long-dead sessions). A failure is logged, never fatal.
+  const housekeeping = setInterval(
+    () => {
+      cleanup(pool).catch((err) => logger.warn('housekeeping failed', { err: err.message }));
+    },
+    60 * 60 * 1000,
+  );
+  housekeeping.unref();
   server.requestTimeout = 30_000;
   server.headersTimeout = 20_000;
   server.keepAliveTimeout = 65_000; // longer than the proxy's, avoids random 502s

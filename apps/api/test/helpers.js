@@ -43,7 +43,13 @@ export async function createTestDatabase() {
 }
 
 export function testConfig(databaseUrl, extra = {}) {
-  return loadConfig({ NODE_ENV: 'test', DATABASE_URL: databaseUrl, JWT_SECRET: TEST_SECRET, ...extra });
+  return loadConfig({
+    NODE_ENV: 'test',
+    DATABASE_URL: databaseUrl,
+    JWT_SECRET: TEST_SECRET,
+    SIGNUPS_PER_IP_PER_HOUR: '1000',
+    ...extra,
+  });
 }
 
 /** A migrated database + pool + app listening on a random port. */
@@ -70,4 +76,68 @@ export async function startTestApp(extra = {}) {
       await db.drop();
     },
   };
+}
+
+/** A browser-like client: keeps the sign-in cookie, sends JSON. */
+export function agent(base) {
+  let cookie = '';
+  const call = async (method, path, body, headers = {}) => {
+    const init = { method, headers: { ...headers } };
+    if (cookie) init.headers.Cookie = cookie;
+    if (method !== 'GET' && method !== 'HEAD') {
+      init.headers['Content-Type'] ??= 'application/json';
+      init.body = typeof body === 'string' ? body : JSON.stringify(body ?? {});
+    }
+    const res = await fetch(base + '/api' + path, init);
+    for (const c of res.headers.getSetCookie()) {
+      const [pair] = c.split(';');
+      cookie = /=$/.test(pair) || /Max-Age=0|Expires=Thu, 01 Jan 1970/i.test(c) ? '' : pair;
+    }
+    let data;
+    try {
+      data = await res.json();
+    } catch {
+      data = null; // not JSON
+    }
+    return { status: res.status, body: data, headers: res.headers };
+  };
+  return {
+    call,
+    get: (p, h) => call('GET', p, undefined, h),
+    post: (p, b, h) => call('POST', p, b, h),
+    patch: (p, b, h) => call('PATCH', p, b, h),
+    put: (p, b, h) => call('PUT', p, b, h),
+    del: (p, b, h) => call('DELETE', p, b, h),
+    get cookie() {
+      return cookie;
+    },
+    set cookie(v) {
+      cookie = v;
+    },
+  };
+}
+
+let mobileSeq = 0;
+/** A fresh valid Indian mobile number for each call. */
+export function newMobile() {
+  mobileSeq += 1;
+  return `9${String(Date.now() % 1e5).padStart(5, '0')}${String(mobileSeq).padStart(4, '0')}`;
+}
+
+export const PASSWORD = 'Ghar#Pg2026';
+
+/** Signs up a new owner; returns the signed-in agent and the profile. */
+export async function signUpOwner(base, extra = {}) {
+  const a = agent(base);
+  const mobile = newMobile();
+  const r = await a.post('/auth/signup', {
+    name: 'Ravi Owner',
+    mobile,
+    password: PASSWORD,
+    pg_name: `Shanti PG ${mobile}`,
+    city: 'Pune',
+    ...extra,
+  });
+  if (r.status !== 201) throw new Error('signup failed: ' + JSON.stringify(r.body));
+  return { a, mobile, profile: r.body, propertyId: r.body.properties[0].id };
 }

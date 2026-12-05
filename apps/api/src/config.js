@@ -20,8 +20,27 @@ const schema = z
       .string({ error: 'JWT_SECRET is required (at least 32 random characters)' })
       .min(32, 'JWT_SECRET must be at least 32 characters'),
     WEB_DIST: z.string().optional(),
+    // Send the sign-in cookie only over HTTPS. On by default in production.
+    COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+    // New owner sign-ups allowed per internet address per hour (stops spam accounts).
+    SIGNUPS_PER_IP_PER_HOUR: z.coerce.number().int().min(1).max(100000).default(10),
+    // Cloudflare R2 for ID photos. All four, or none (then photos are kept in the database).
+    R2_ACCOUNT_ID: z.string().optional(),
+    R2_ACCESS_KEY_ID: z.string().optional(),
+    R2_SECRET_ACCESS_KEY: z.string().optional(),
+    R2_BUCKET: z.string().optional(),
+    R2_ENDPOINT: z.url().optional(), // only for tests; normally built from the account id
   })
   .superRefine((c, ctx) => {
+    const r2 = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'];
+    const given = r2.filter((k) => c[k]);
+    if (given.length && given.length < r2.length) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['R2'],
+        message: `set all of ${r2.join(', ')} or none (missing: ${r2.filter((k) => !c[k]).join(', ')})`,
+      });
+    }
     if (c.NODE_ENV === 'production' && /change-me/i.test(c.JWT_SECRET)) {
       ctx.addIssue({
         code: 'custom',
@@ -50,5 +69,15 @@ export function loadConfig(env = process.env) {
     databasePoolMax: c.DATABASE_POOL_MAX,
     jwtSecret: c.JWT_SECRET,
     webDist: c.WEB_DIST,
+    signupsPerIpPerHour: c.SIGNUPS_PER_IP_PER_HOUR,
+    r2: c.R2_BUCKET
+      ? Object.freeze({
+          endpoint: c.R2_ENDPOINT || `https://${c.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+          bucket: c.R2_BUCKET,
+          accessKeyId: c.R2_ACCESS_KEY_ID,
+          secretAccessKey: c.R2_SECRET_ACCESS_KEY,
+        })
+      : null,
+    cookieSecure: c.COOKIE_SECURE ? c.COOKIE_SECURE === 'true' : c.NODE_ENV === 'production',
   });
 }

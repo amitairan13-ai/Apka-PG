@@ -1,0 +1,196 @@
+// "Try to break it": every route gets junk input. Nothing may ever answer 500 or crash.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { todayIndia } from '../src/dates.js';
+import { agent, signUpOwner, startTestApp } from './helpers.js';
+
+let s;
+before(async () => {
+  s = await startTestApp();
+});
+after(async () => s.stop());
+
+const JUNK = [
+  null,
+  true,
+  0,
+  -1,
+  1e308,
+  '',
+  ' ',
+  'x'.repeat(5000),
+  '\u0000\u0007\u001b[31m',
+  "'; DROP TABLE users; --",
+  '<script>alert(1)</script>',
+  '😀🏠',
+  [],
+  ['a'],
+  {},
+  { $gt: '' },
+  '00000000-0000-0000-0000-000000000000',
+];
+
+const FIELDS = [
+  'name',
+  'mobile',
+  'password',
+  'pg_name',
+  'city',
+  'address',
+  'phone',
+  'gstin',
+  'upi_id',
+  'role',
+  'active',
+  'property_ids',
+  'current_password',
+  'new_password',
+  'floor_id',
+  'floor_ids',
+  'room_no',
+  'room_nos',
+  'sharing',
+  'ac',
+  'balcony',
+  'attached_bath',
+  'rent_per_bed',
+  'elec_mode',
+  'elec_fixed_per_bed',
+  'version',
+  'move_in',
+  'bed_id',
+  'rent',
+  'monthly_discount',
+  'deposit_agreed',
+  'agreement_type',
+  'agreement_start',
+  'agreement_end',
+  'id_type',
+  'id_number',
+  'guardian_mobile',
+  'notice_days',
+  'date',
+  'reason',
+  'headers',
+  'rows',
+  'dry_run',
+  'type',
+  'amount',
+  'mode',
+  'reference',
+  'note',
+  'idempotency_key',
+  'deposit_refund',
+  'refund_mode',
+  'refund_reference',
+  'receipt_code',
+];
+
+test('junk in every field of every route never causes a server error', async () => {
+  const { a, propertyId } = await signUpOwner(s.base);
+  const staff = await a.post('/staff', {
+    name: 'Fuzz Staff',
+    mobile: '9000000001',
+    role: 'caretaker',
+    password: 'Fuzz#Pass1',
+    property_ids: [propertyId],
+  });
+  assert.equal(staff.status, 201);
+  const pg = `/properties/${propertyId}`;
+  const floor = (await a.post(`${pg}/floors`, { name: 'Fuzz floor' })).body;
+  const room = await a.post(`${pg}/rooms`, {
+    floor_id: floor.id,
+    room_nos: ['F1'],
+    sharing: 2,
+    ac: true,
+    balcony: true,
+    attached_bath: false,
+    rent_per_bed: 500000,
+    elec_mode: 'none',
+  });
+  assert.equal(room.status, 201);
+  const roomId = room.body.rooms[0].id;
+  const bedId = room.body.rooms[0].beds[0].id;
+  const tenant = await a.post(`${pg}/tenants`, {
+    name: 'Fuzz Tenant',
+    mobile: '9000000002',
+    move_in: '2026-11-01',
+    bed_id: bedId,
+  });
+  assert.equal(tenant.status, 201);
+  const tid = tenant.body.id;
+  const pay = await a.post(`${pg}/tenants/${tid}/entries`, {
+    type: 'payment',
+    amount: 100000,
+    date: todayIndia(),
+    mode: 'cash',
+    idempotency_key: 'fuzz-payment-key-0001',
+  });
+  const eid = pay.body.id;
+  const routes = [
+    ['POST', `${pg}/tenants/${tid}/entries`],
+    ['POST', `${pg}/entries/${eid}/reverse`],
+    ['POST', `${pg}/entries/${eid}/link`],
+    ['POST', `${pg}/entries/${eid}/link/off`],
+    ['POST', `${pg}/tenants`],
+    ['PATCH', `${pg}/tenants/${tid}`],
+    ['POST', `${pg}/tenants/${tid}/shift`],
+    ['POST', `${pg}/tenants/import`],
+    ['POST', `${pg}/tenants/${tid}/cancel`],
+    ['POST', '/auth/signup'],
+    ['POST', '/auth/login'],
+    ['POST', '/auth/change-password'],
+    ['POST', '/properties'],
+    ['PATCH', `/properties/${propertyId}`],
+    ['POST', '/staff'],
+    ['PATCH', `/staff/${staff.body.id}`],
+    ['POST', `/staff/${staff.body.id}/reset-password`],
+    ['POST', `${pg}/floors`],
+    ['PATCH', `${pg}/floors/${floor.id}`],
+    ['PUT', `${pg}/floors/order`],
+    ['POST', `${pg}/rooms`],
+    ['PATCH', `${pg}/rooms/${roomId}`],
+    ['DELETE', `${pg}/rooms/${roomId}`],
+    ['DELETE', `${pg}/floors/${floor.id}`],
+  ];
+  let calls = 0;
+  for (const [method, path] of routes) {
+    for (const junk of JUNK) {
+      // one field at a time, all fields at once, and a junk body itself
+      const bodies = [
+        ...FIELDS.map((f) => ({ [f]: junk })),
+        Object.fromEntries(FIELDS.map((f) => [f, junk])),
+        junk,
+      ];
+      for (const body of bodies) {
+        const r = await a.call(method, path, JSON.stringify(body));
+        calls++;
+        assert.ok(r.status < 500, `${method} ${path} ${JSON.stringify(body).slice(0, 80)} → ${r.status}`);
+      }
+    }
+  }
+  // Odd ids and paths.
+  for (const id of ['x', '1', '%00', '..%2F..', '00000000-0000-0000-0000-00000000000g', 'a'.repeat(500)]) {
+    for (const p of [
+      `/properties/${id}`,
+      `/staff/${id}`,
+      `/properties/${id}/rooms`,
+      `${pg}/rooms/${id}`,
+      `${pg}/tenants/${id}/account`,
+      `${pg}/entries/${id}/receipt`,
+      `/r/${id}`,
+      `${pg}/payments?from=${id}&q=${id}`,
+    ]) {
+      const r = await a.get(p);
+      calls++;
+      assert.ok([400, 404].includes(r.status), `${p} → ${r.status}`);
+    }
+  }
+  assert.ok(calls > 2000);
+  assert.equal((await a.get('/auth/me')).status, 200, 'still signed in and working afterwards');
+  assert.equal((await agent(s.base).get('/health')).status, 200);
+  assert.ok(
+    !s.logs.some((l) => /"level":"error"/.test(l)),
+    'no server errors:\n' + s.logs.slice(-5).join('\n'),
+  );
+});

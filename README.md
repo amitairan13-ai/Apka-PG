@@ -5,7 +5,21 @@ Clickable design: [`docs/prototype.html`](docs/prototype.html). Stack and rules:
 
 ## Status
 
-**Milestone 0 — skeleton.** Server, database migrations, web app shell, tests and CI. No PG features yet.
+- **Milestone 0 — skeleton:** server, migrations, web app shell, tests, CI.
+- **Milestone 1 — accounts:** owner sign-up, sign-in, sign out (here / everywhere), change password,
+  several PGs per owner, staff logins (manager / caretaker) with PG access, roles checked on the server,
+  activity log of sign-ins and changes.
+- **Milestone 2 — rooms & beds:** floors (add, rename, reorder, remove), rooms (one or many in a row,
+  1–15 sharing, AC, balcony, bathroom, rent per bed, electricity mode), beds made automatically
+  (`101-1`, `101-2`…), bed map with filters and vacant beds by room type, occupancy on Home.
+- **Milestone 3 — tenants:** add a tenant in 4 steps (draft kept on the phone), bookings (future
+  move-in), tenant page with call / WhatsApp, edit, bed shift, cancel with reason, private ID photos
+  (R2 or database), Excel / CSV import with preview (all-or-nothing), PG defaults for notice,
+  agreement length and lock-in.
+- **Milestone 4 — money core:** one append-only ledger; collect payments and deposits (cash / UPI /
+  bank / card / cheque), receipts numbered `CODE/26-27/0001` with print / PDF and a private WhatsApp
+  link, reversals with a reason, charges, credits, advance refunds, opening balances, deposit register,
+  booking cancellation with deposit refund or cancellation charge, dues marker on the bed map.
 
 ## Run it on your computer
 

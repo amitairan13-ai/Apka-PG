@@ -1,105 +1,492 @@
-// Milestone 0 shell: header, section rail (screens arrive in later milestones) and a live
-// system-status panel that proves web → API → database works end to end.
-import { useEffect, useState } from 'preact/hooks';
-import { api } from './api.js';
+// App frame. Signed out → sign in / sign up. Signed in → header with PG switcher and account,
+// side menu (laptop) or bottom bar (phone), and the screens.
+import { useEffect, useRef } from 'preact/hooks';
+import { Icon, Logo } from './icons.jsx';
+import { Link, navigate, useRoute } from './router.jsx';
+import { findSection, GROUPS, MORE, SECTIONS } from './sections.js';
+import { can, currentProperty, refresh, selectProperty, useSession } from './session.js';
+import { useTheme } from './theme.js';
+import { Toasts } from './toast.jsx';
+import { describe, useHealth } from './useHealth.js';
+import { Account } from './screens/account.jsx';
+import { SignIn, SignUp } from './screens/auth.jsx';
+import { BedMap, Kpis } from './screens/beds.jsx';
+import { CollectPayment, DepositRegister, Payments, PublicReceipt, ReceiptPage } from './screens/money.jsx';
+import { RoomAdd, RoomEdit, RoomsSetup } from './screens/rooms.jsx';
+import { TenantImport } from './screens/tenantImport.jsx';
+import { ShiftBed, TenantAdd, TenantEdit, TenantPage, TenantsList } from './screens/tenants.jsx';
+import { PgForm, SettingsHome, StaffForm } from './screens/settings.jsx';
+import { roomsPath } from './rooms.js';
+import { useLoad } from './useLoad.js';
 
-const SECTIONS = [
-  { id: 'overview', label: 'Overview', milestone: 0 },
-  { id: 'beds', label: 'Bed map', milestone: 2 },
-  { id: 'tenants', label: 'Tenants', milestone: 3 },
-  { id: 'payments', label: 'Payments', milestone: 4 },
-  { id: 'billing', label: 'Billing', milestone: 5 },
-  { id: 'moveout', label: 'Notice & move-out', milestone: 6 },
-  { id: 'dues', label: 'Dues', milestone: 7 },
-  { id: 'reports', label: 'Reports', milestone: 7 },
-];
+const THEME_LABEL = { system: 'Theme: same as phone', light: 'Theme: light', dark: 'Theme: dark' };
+const THEME_ICON = { system: 'auto', light: 'sun', dark: 'moon' };
 
-function useHealth() {
-  const [state, setState] = useState({ loading: true });
-  const check = async () => {
-    setState((s) => ({ ...s, loading: true }));
-    const r = await api('GET', '/health');
-    setState({ loading: false, status: r.status, db: r.data?.db, version: r.data?.version, error: r.error });
-  };
-  useEffect(() => {
-    check();
-  }, []);
-  return [state, check];
+function ThemeButton() {
+  const [theme, next] = useTheme();
+  return (
+    <button
+      type="button"
+      class="icon-btn"
+      onClick={next}
+      aria-label={THEME_LABEL[theme]}
+      title={THEME_LABEL[theme]}
+    >
+      <Icon name={THEME_ICON[theme]} />
+    </button>
+  );
 }
 
-function StatusRow({ label, good, text }) {
+function StatusLine({ health, onRetry }) {
+  const d = describe(health);
+  if (d.level === 'bad') return null; // the banner at the top already says it — never twice
   return (
-    <div class="kpi" data-good={good ? 'yes' : 'no'}>
-      <b class={good ? '' : 'red'}>{text}</b>
-      <span>{label}</span>
+    <div class={`status status-${d.level}`} role="status" aria-live="polite" data-testid="status">
+      <span class="dot" aria-hidden="true" />
+      <span class="status-text">{d.text}</span>
+      {d.level !== 'good' && (
+        <button type="button" class="link-btn" onClick={onRetry} disabled={health.checking}>
+          {health.checking ? 'Checking…' : 'Try again'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function OfflineBanner({ health, onRetry }) {
+  const d = describe(health);
+  if (d.level !== 'bad') return null;
+  return (
+    <div class="banner" role="alert">
+      <div class="wrap banner-row">
+        <Icon name="offline" size={20} />
+        <span>{d.text}</span>
+        <button type="button" class="banner-btn" onClick={onRetry} disabled={health.checking}>
+          {health.checking ? 'Checking…' : 'Try again'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+function Home({ health, onRetry, s }) {
+  const pg = currentProperty(s);
+  return <HomeInner key={pg?.id} health={health} onRetry={onRetry} s={s} pg={pg} />;
+}
+
+function HomeInner({ health, onRetry, s, pg }) {
+  const firstName = s.profile.user.name.split(' ')[0];
+  const owner = can(s, 'staff.manage');
+  const setup = useLoad(pg ? roomsPath(pg.id) : null);
+  const totals = setup.data?.totals;
+  const hasRooms = totals?.beds > 0;
+  const hasTenants = totals?.occupied + totals?.booked > 0;
+  const steps = [
+    { done: true, title: 'Add your PG', text: 'Name, address and UPI ID', href: owner ? '/settings' : null },
+    owner && {
+      title: 'Add your staff',
+      text: 'Manager or caretaker, on their own phone',
+      href: '/settings/staff/new',
+      ready: true,
+    },
+    {
+      done: hasRooms,
+      title: 'Add rooms and beds',
+      text: hasRooms
+        ? `${totals.rooms} rooms, ${totals.beds} beds`
+        : owner
+          ? 'Floors, rooms and sharing'
+          : 'The owner adds these',
+      href: owner && !hasRooms ? '/settings/rooms' : '/beds',
+      ready: true,
+    },
+    {
+      done: hasTenants,
+      title: 'Add your tenants',
+      text: hasTenants
+        ? `${totals.occupied} staying${totals.booked ? `, ${totals.booked} booked` : ''}`
+        : 'Or import them from Excel',
+      href: hasTenants ? '/tenants' : '/tenants/new',
+      ready: true,
+    },
+    {
+      title: 'Collect your first rent',
+      text: 'Cash, UPI, bank, card or cheque — with a receipt',
+      href: hasTenants ? '/payments/new' : '/payments',
+      ready: true,
+    },
+  ].filter(Boolean);
+  return (
+    <>
+      <p class="eyebrow">
+        {greeting()}, {firstName}
+      </p>
+      <h1 class="page-title" tabIndex={-1}>
+        {pg?.name || 'Welcome to Apka PG'}
+      </h1>
+      <p class="lead">Rent, beds, tenants and deposits for your PG — in one place, on your phone.</p>
+      <StatusLine health={health} onRetry={onRetry} />
+      {hasRooms && (
+        <section aria-labelledby="today">
+          <div class="section-head">
+            <h2 id="today">Beds today</h2>
+            <Link href="/beds" class="btn btn-small btn-ghost">
+              Bed map
+            </Link>
+          </div>
+          <Kpis totals={totals} />
+        </section>
+      )}
+
+      <h2>Get started</h2>
+      <ol class="steps">
+        {steps.map((st, i) => {
+          const inner = (
+            <>
+              <span class={`step-no${st.done ? ' done' : ''}`} aria-hidden="true">
+                {st.done ? <Icon name="check" size={18} /> : i + 1}
+              </span>
+              <span class="step-body">
+                <b>{st.title}</b>
+                <span class="mut">{st.text}</span>
+                {st.done ? (
+                  <span class="tag tag-ok">Done</span>
+                ) : st.ready ? null : (
+                  <span class="tag">Coming soon</span>
+                )}
+              </span>
+              {st.href && <Icon name="chevron" size={18} class="chev" />}
+            </>
+          );
+          return (
+            <li key={st.title}>
+              {st.href ? (
+                <Link href={st.href} class="step">
+                  {inner}
+                </Link>
+              ) : (
+                <div class="step">{inner}</div>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </>
+  );
+}
+
+function Placeholder({ section }) {
+  return (
+    <>
+      <div class="ph-icon" aria-hidden="true">
+        <Icon name={section.icon} size={30} />
+      </div>
+      <h1 class="page-title" tabIndex={-1}>
+        {section.title || section.label}
+      </h1>
+      <p class="lead">{section.blurb}</p>
+      <h2>What you’ll do here</h2>
+      <ul class="points">
+        {section.points.map((p) => (
+          <li key={p}>
+            <Icon name="check" size={18} />
+            <span>{p}</span>
+          </li>
+        ))}
+      </ul>
+      <p class="soon">
+        <span class="tag">Coming soon</span> Part of build step {section.milestone} of 8.
+      </p>
+    </>
+  );
+}
+
+function MorePage({ health, items }) {
+  return (
+    <>
+      <h1 class="page-title" tabIndex={-1}>
+        More
+      </h1>
+      <ul class="menu-list">
+        {items.map((s) => (
+          <li key={s.path}>
+            <Link href={s.path}>
+              <Icon name={s.icon} />
+              <span>{s.title || s.label}</span>
+              <Icon name="chevron" size={18} class="chev" />
+            </Link>
+          </li>
+        ))}
+        <li>
+          <Link href="/account">
+            <Icon name="users" />
+            <span>Your account</span>
+            <Icon name="chevron" size={18} class="chev" />
+          </Link>
+        </li>
+      </ul>
+      <p class="mut small">Apka PG {health.version ? `v${health.version}` : ''}</p>
+    </>
+  );
+}
+
+function NotFound() {
+  return (
+    <>
+      <h1 class="page-title" tabIndex={-1}>
+        Page not found
+      </h1>
+      <p class="lead">This address doesn’t exist in Apka PG.</p>
+      <Link href="/" class="btn">
+        Go to Home
+      </Link>
+    </>
+  );
+}
+
+function PgSwitcher({ s }) {
+  const list = s.profile.properties;
+  if (list.length <= 1) return <span class="pg-name">{list[0]?.name || ''}</span>;
+  return (
+    <label class="pg-switch">
+      <span class="sr-only">Current PG</span>
+      <select value={s.propertyId} onChange={(e) => selectProperty(e.currentTarget.value)}>
+        {list.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const initials = (name) =>
+  name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+
+/** Moves to the top, sets the tab title and focuses the new screen's heading. */
+function useScreenChange(path, title) {
+  const mainRef = useRef(null);
+  const first = useRef(true);
+  useEffect(() => {
+    document.title = title ? `${title} · Apka PG` : 'Apka PG';
+    if (first.current) {
+      first.current = false;
+      return undefined;
+    }
+    window.scrollTo(0, 0);
+    const t = setTimeout(
+      () => mainRef.current?.querySelector('.page-title')?.focus({ preventScroll: true }),
+      0,
+    );
+    return () => clearTimeout(t);
+  }, [path, title]);
+  return mainRef;
+}
+
+function Header({ children }) {
+  return (
+    <header class="top">
+      <div class="top-row">{children}</div>
+    </header>
+  );
+}
+
+function SignedOutApp({ path, health, recheck }) {
+  const signup = path === '/signup';
+  const mainRef = useScreenChange(path, signup ? 'Create account' : 'Sign in');
+  return (
+    <div class="app auth">
+      <a class="skip" href="#main">
+        Skip to content
+      </a>
+      <Header>
+        <span class="brand">
+          <Logo />
+          <span class="brand-name">Apka PG</span>
+        </span>
+        <ThemeButton />
+      </Header>
+      <OfflineBanner health={health} onRetry={recheck} />
+      <main id="main" ref={mainRef} class="auth-main">
+        {signup ? <SignUp /> : <SignIn />}
+      </main>
+      <Toasts />
+    </div>
+  );
+}
+
+function SignedInApp({ path, s, health, recheck }) {
+  const visible = SECTIONS.filter((x) => !x.permission || can(s, x.permission));
+  const section = findSection(path);
+  const title = path === '/' ? null : section ? section.title || section.label : 'Not found';
+  const mainRef = useScreenChange(path, title);
+
+  const moreItems = visible.filter((x) => !x.primary);
+  const primaryParent = visible.some((x) => x.primary && x.path === section?.parent);
+  const isActive = (p) => {
+    if (p === path) return true;
+    if (primaryParent) return p === section.parent; // e.g. a tenant's page lights up "Tenants"
+    if (p === MORE.path) {
+      if (!section || section === MORE || section.primary) return false;
+      return Boolean(section.extra) || moreItems.some((x) => x.path === section.path);
+    }
+    return false;
+  };
+  const sideActive = (p) => p === path || (section?.parent === p && p !== '/');
+
+  let screen;
+  const m = path.match(/^\/settings\/(pgs|staff|rooms)\/([^/]+)$/);
+  const t = path.match(/^\/tenants\/([0-9a-f-]{36})(?:\/(edit|shift))?$/);
+  const rc = path.match(/^\/receipts\/([0-9a-f-]{36})$/);
+  if (path === '/') screen = <Home health={health} onRetry={recheck} s={s} />;
+  else if (path === '/account') screen = <Account />;
+  else if (path === '/settings') screen = <SettingsHome />;
+  else if (m && m[1] === 'pgs') screen = <PgForm id={m[2] === 'new' ? null : m[2]} />;
+  else if (m && m[1] === 'staff') screen = <StaffForm id={m[2] === 'new' ? null : m[2]} />;
+  else if (path === '/beds') screen = <BedMap />;
+  else if (path === '/tenants') screen = <TenantsList />;
+  else if (path === '/tenants/new') screen = <TenantAdd />;
+  else if (path === '/tenants/import') screen = <TenantImport />;
+  else if (t)
+    screen =
+      t[2] === 'edit' ? (
+        <TenantEdit id={t[1]} />
+      ) : t[2] === 'shift' ? (
+        <ShiftBed id={t[1]} />
+      ) : (
+        <TenantPage id={t[1]} />
+      );
+  else if (path === '/payments') screen = <Payments />;
+  else if (path === '/payments/new') screen = <CollectPayment />;
+  else if (path === '/deposits') screen = <DepositRegister />;
+  else if (rc) screen = <ReceiptPage id={rc[1]} />;
+  else if (path === '/settings/rooms') screen = <RoomsSetup />;
+  else if (path === '/settings/rooms/new') screen = <RoomAdd />;
+  else if (m && m[1] === 'rooms') screen = <RoomEdit id={m[2]} />;
+  else if (section === MORE) screen = <MorePage health={health} items={moreItems} />;
+  else if (section && section.blurb) screen = <Placeholder section={section} />;
+  else screen = <NotFound />;
+
+  return (
+    <div class="app">
+      <a class="skip" href="#main">
+        Skip to content
+      </a>
+      <Header>
+        <Link href="/" class="brand" aria-label="Apka PG home">
+          <Logo />
+          <span class="brand-name hide-phone">Apka PG</span>
+        </Link>
+        <PgSwitcher s={s} />
+        <div class="top-actions">
+          <ThemeButton />
+          <Link
+            href="/account"
+            class="avatar"
+            aria-label={`Your account: ${s.profile.user.name}`}
+            aria-current={path === '/account' ? 'page' : undefined}
+          >
+            {initials(s.profile.user.name)}
+          </Link>
+        </div>
+      </Header>
+      <OfflineBanner health={health} onRetry={recheck} />
+
+      <div class="frame">
+        <nav class="side" aria-label="Main menu">
+          {GROUPS.map((g) => (
+            <div class="side-group" key={g}>
+              <p class="side-label">{g}</p>
+              {visible
+                .filter((x) => x.group === g)
+                .map((x) => (
+                  <Link key={x.path} href={x.path} aria-current={sideActive(x.path) ? 'page' : undefined}>
+                    <Icon name={x.icon} />
+                    <span>{x.title || x.label}</span>
+                  </Link>
+                ))}
+            </div>
+          ))}
+        </nav>
+        <main id="main" ref={mainRef} class="content">
+          {screen}
+        </main>
+      </div>
+
+      <nav class="bottom" aria-label="Main menu">
+        {[...visible.filter((x) => x.primary), MORE].map((x) => (
+          <Link key={x.path} href={x.path} aria-current={isActive(x.path) ? 'page' : undefined}>
+            <Icon name={x.icon} />
+            <span>{x.label}</span>
+          </Link>
+        ))}
+      </nav>
+      <Toasts />
+    </div>
+  );
+}
+
+function Splash({ error, onRetry }) {
+  return (
+    <div class="splash" role="status">
+      <Logo size={56} />
+      {error ? (
+        <>
+          <p>{error}</p>
+          <button type="button" class="btn" onClick={onRetry}>
+            Try again
+          </button>
+        </>
+      ) : (
+        <p class="mut">Loading Apka PG…</p>
+      )}
     </div>
   );
 }
 
 export function App() {
-  const [tab, setTab] = useState('overview');
+  const path = useRoute();
+  const s = useSession();
   const [health, recheck] = useHealth();
-  const current = SECTIONS.find((s) => s.id === tab);
 
-  return (
-    <>
-      <header class="top">
-        <div class="wrap toprow">
-          <div>
-            <h1>Apka PG</h1>
-            <div class="sub">Monthly PG &amp; hostel management</div>
-          </div>
-        </div>
-      </header>
-      <nav class="tabs" aria-label="Sections">
-        <div class="wrap tabrow">
-          {SECTIONS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              aria-current={s.id === tab ? 'page' : undefined}
-              onClick={() => setTab(s.id)}
-            >
-              {s.label}
-            </button>
-          ))}
-        </div>
-      </nav>
-      <main class="wrap">
-        {tab === 'overview' ? (
-          <section aria-labelledby="sys">
-            <h2 id="sys">System status</h2>
-            {health.loading && health.status === undefined ? (
-              <p class="mut">Checking…</p>
-            ) : (
-              <div class="kpis" data-testid="status">
-                <StatusRow
-                  label="Server"
-                  good={health.status > 0}
-                  text={health.status > 0 ? 'Online' : 'Offline'}
-                />
-                <StatusRow
-                  label="Database"
-                  good={health.db === 'ok'}
-                  text={health.db === 'ok' ? 'Connected' : 'Not reachable'}
-                />
-                <StatusRow label="Version" good text={health.version || '—'} />
-              </div>
-            )}
-            {health.error ? <p class="red mt">{health.error}</p> : null}
-            <p class="mt">
-              <button class="btn" type="button" onClick={recheck} disabled={health.loading}>
-                {health.loading ? 'Checking…' : 'Check again'}
-              </button>
-            </p>
-          </section>
-        ) : (
-          <section>
-            <h2>{current.label}</h2>
-            <p class="mut">This screen is built in milestone {current.milestone}.</p>
-          </section>
-        )}
-      </main>
-    </>
-  );
+  useEffect(() => {
+    refresh();
+    // Opening the app again re-checks the sign-in (e.g. the owner switched this login off meanwhile).
+    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+  // Coming back online after a failed start: try again by itself.
+  useEffect(() => {
+    if (s.status === 'error' && health.server) refresh();
+  }, [health.server, s.status]);
+  // Signed in on the sign-in page (or after signing up): go Home.
+  useEffect(() => {
+    if (s.status === 'in' && (path === '/signin' || path === '/signup')) navigate('/', { replace: true });
+  }, [s.status, path]);
+
+  // A receipt shared on WhatsApp opens for anyone with the link, signed in or not.
+  const shared = path.match(/^\/r\/([A-Za-z0-9_-]{1,100})$/);
+  if (shared)
+    return (
+      <>
+        <PublicReceipt token={shared[1]} />
+        <Toasts />
+      </>
+    );
+  if (s.status === 'loading') return <Splash />;
+  if (s.status === 'error') return <Splash error={s.error} onRetry={refresh} />;
+  if (s.status === 'out') return <SignedOutApp path={path} health={health} recheck={recheck} />;
+  return <SignedInApp path={path} s={s} health={health} recheck={recheck} />;
 }

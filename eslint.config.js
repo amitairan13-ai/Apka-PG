@@ -5,7 +5,7 @@ export default [
   { ignores: ['**/node_modules/**', '**/dist/**', 'docs/**', 'e2e/screenshots/**'] },
   js.configs.recommended,
   {
-    files: ['apps/api/**/*.js', 'e2e/**/*.js', '*.js'],
+    files: ['apps/api/**/*.js', 'e2e/**/*.js', 'scripts/**/*.js', '*.js'],
     languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: { ...globals.node } },
     rules: {
       'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' }],

@@ -1,28 +1,35 @@
 // End-to-end: the real server (production mode, built web app, fresh database) in a real browser.
-// Checks phone width (390 px) and laptop width: no sideways scroll, no console errors, live status.
+// Phone (390 px) and laptop: sign up, PGs, staff, roles, sign out, navigation, theme, offline,
+// no sideways scroll, no console errors, and an automatic accessibility scan (axe) on every screen.
+/* global document, window */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-/* global document, window */
 import { chromium } from 'playwright';
+import { AxeBuilder } from '@axe-core/playwright';
 import { createTestDatabase, TEST_SECRET } from '../apps/api/test/helpers.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = path.join(ROOT, 'e2e', 'screenshots');
+const PHONE = { width: 390, height: 844 };
+const LAPTOP = { width: 1280, height: 800 };
+const PASSWORD = 'Ghar#Pg2026';
 
-let db,
-  server,
-  browser,
-  base,
-  output = '';
+let db;
+let server;
+let browser;
+let base;
+let output = '';
+let seq = 0;
+const newMobile = () => `98${String(Date.now() % 1e4).padStart(4, '0')}${String(++seq).padStart(4, '0')}`;
 
 before(async () => {
   db = await createTestDatabase();
   const port = 40000 + Math.floor(Math.random() * 20000);
-  base = `http://127.0.0.1:${port}`;
+  base = `http://localhost:${port}`; // "localhost" so the Secure sign-in cookie works without HTTPS
   server = spawn(process.execPath, ['apps/api/src/server.js'], {
     cwd: ROOT,
     env: {
@@ -31,6 +38,7 @@ before(async () => {
       DATABASE_URL: db.url,
       JWT_SECRET: TEST_SECRET,
       PORT: String(port),
+      SIGNUPS_PER_IP_PER_HOUR: '1000',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -52,48 +60,824 @@ after(async () => {
   await db?.drop();
 });
 
-for (const [name, viewport] of [
-  ['phone', { width: 390, height: 844 }],
-  ['laptop', { width: 1280, height: 800 }],
-]) {
-  test(`${name}: app shell loads, shows live status, never scrolls sideways`, async () => {
-    const context = await browser.newContext({ viewport, deviceScaleFactor: 2 });
-    const page = await context.newPage();
-    const problems = [];
-    page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
-    page.on('pageerror', (e) => problems.push(e.message));
-
-    await page.goto(base + '/');
-    await page.getByRole('heading', { name: 'Apka PG' }).waitFor();
-    const status = page.getByTestId('status');
-    await status.getByText('Connected').waitFor();
-    await status.getByText('Online').waitFor();
-    await status.getByText('0.1.0').waitFor();
-
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    assert.ok(overflow <= 0, `page scrolls sideways by ${overflow}px`);
-    await page.screenshot({ path: path.join(SHOTS, `${name}-overview.png`), fullPage: true });
-
-    // Every section opens without errors; deep links load the app (SPA fallback).
-    await page.getByRole('button', { name: 'Bed map' }).click();
-    await page.getByText('This screen is built in milestone 2.').waitFor();
-    await page.goto(base + '/some/deep/link');
-    await page.getByRole('heading', { name: 'Apka PG' }).waitFor();
-
-    assert.deepEqual(problems, [], 'no console errors');
-    await context.close();
+async function open(viewport, opts = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 2, ...opts });
+  const page = await context.newPage();
+  const problems = [];
+  page.on('console', (m) => {
+    // A refused request (401/403/409…) logs a network line in Chrome; that's expected, not a bug.
+    if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(m.text());
   });
+  page.on('pageerror', (e) => problems.push(e.message));
+  return { context, page, problems };
 }
 
-test('the page tells the user when the server is unreachable', async () => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const page = await context.newPage();
+async function noSidewaysScroll(page, where) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 0, `${where}: page scrolls sideways by ${overflow}px`);
+}
+
+async function noA11yProblems(page, where) {
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+  const bad = r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(' | ')})`);
+  assert.deepEqual(bad, [], `${where}: accessibility problems`);
+}
+
+const heading = (page, name) => page.getByRole('heading', { level: 1, name, exact: true });
+const menu = (page) => page.getByRole('navigation', { name: 'Main menu' }).filter({ visible: true });
+
+async function signUp(page, { name = 'Ravi Kumar', pg = 'Shanti PG' } = {}) {
+  const mobile = newMobile();
+  await page.goto(base + '/signup');
+  await heading(page, 'Create your account').waitFor();
+  await page.getByLabel('Your name').fill(name);
+  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByLabel('Your PG’s name').fill(pg);
+  await page.getByLabel('City').fill('Pune');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await heading(page, pg).waitFor();
+  return mobile;
+}
+
+async function signIn(page, mobile, password = PASSWORD) {
+  await page.goto(base + '/signin');
+  await heading(page, 'Sign in').waitFor();
+  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+test('phone: owner signs up, adds a PG and a caretaker; the caretaker sees only what they may', async () => {
+  const { context, page, problems } = await open(PHONE);
   await page.goto(base + '/');
-  await page.getByTestId('status').getByText('Connected').waitFor();
-  await page.route('**/api/health', (route) => route.abort('connectionrefused'));
-  await page.getByRole('button', { name: 'Check again' }).click();
-  await page.getByText('No connection to the server.').waitFor();
-  await page.getByTestId('status').getByText('Offline').waitFor();
+  await heading(page, 'Sign in').waitFor();
+  await noSidewaysScroll(page, 'sign in');
+  await noA11yProblems(page, 'sign in');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-signin.png') });
+
+  // Empty sign-up: every problem shown next to its field, focus on the first one.
+  await page.getByRole('link', { name: 'Create your account' }).click();
+  await heading(page, 'Create your account').waitFor();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByText('Your name is required').waitFor();
+  await page.getByText('Enter a 10-digit Indian mobile number').waitFor();
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    await page.getByLabel('Your name').getAttribute('id'),
+  );
+  await noA11yProblems(page, 'sign up with errors');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-signup-errors.png'), fullPage: true });
+
+  const ownerMobile = await signUp(page);
+  assert.equal(new URL(page.url()).pathname, '/');
+  await page.getByText(/Good (morning|afternoon|evening), Ravi/).waitFor();
+  await page.getByTestId('status').getByText('All systems working').waitFor();
+  assert.equal(await menu(page).getByRole('link').count(), 5);
+  await noSidewaysScroll(page, 'home');
+  await noA11yProblems(page, 'home');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-home.png') });
+
+  // Back button and deep links still work when signed in.
+  await menu(page).getByRole('link', { name: 'Tenants' }).click();
+  await heading(page, 'Tenants').waitFor();
+  await page.goBack();
+  await heading(page, 'Shanti PG').waitFor();
+
+  // Settings via More → add a second PG.
+  await menu(page).getByRole('link', { name: 'More' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'PG, staff & settings' }).click();
+  await heading(page, 'PG, staff & settings').waitFor();
+  assert.equal(await menu(page).getByRole('link', { name: 'More' }).getAttribute('aria-current'), 'page');
+  await page.getByRole('link', { name: 'Add PG' }).click();
+  await heading(page, 'Add a PG').waitFor();
+  await page.getByLabel('PG name').fill('Green Valley PG');
+  await page.getByLabel('UPI ID').fill('not a upi');
+  await page.getByRole('button', { name: 'Add PG' }).click();
+  await page.getByText('UPI ID looks like name@bank').waitFor();
+  await page.getByLabel('UPI ID').fill('greenvalley@okhdfc');
+  await noA11yProblems(page, 'add PG form');
+  await page.getByRole('button', { name: 'Add PG' }).click();
+  await page.getByText('PG added').waitFor();
+  await heading(page, 'PG, staff & settings').waitFor();
+
+  // The header now has a PG switcher.
+  const switcher = page.getByLabel('Current PG');
+  await switcher.selectOption({ label: 'Green Valley PG' });
+  await page.goto(base + '/');
+  await heading(page, 'Green Valley PG').waitFor();
+  await switcher.selectOption({ label: 'Shanti PG' });
+  await heading(page, 'Shanti PG').waitFor();
+
+  // Add a caretaker for Shanti PG only.
+  await page.goto(base + '/settings/staff/new');
+  await heading(page, 'Add staff').waitFor();
+  const careMobile = newMobile();
+  await page.getByLabel('Name', { exact: true }).fill('Sunil Caretaker');
+  await page.getByLabel('Mobile number').fill(careMobile);
+  await page.getByRole('radio', { name: /Caretaker/ }).check();
+  await page.getByLabel('Their password').fill(PASSWORD);
+  await noA11yProblems(page, 'add staff form');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-add-staff.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Add staff' }).click();
+  await page.getByText('Sunil Caretaker added').waitFor();
+  await page.getByRole('link', { name: /Sunil Caretaker/ }).waitFor();
+  await noSidewaysScroll(page, 'settings');
+  await noA11yProblems(page, 'settings');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-settings.png'), fullPage: true });
+
+  // Sign out.
+  await page
+    .getByRole('link', { name: /Your account/ })
+    .first()
+    .click();
+  await heading(page, 'Your account').waitFor();
+  await noA11yProblems(page, 'account');
+  await page.getByRole('button', { name: 'Sign out on this device' }).click();
+  await heading(page, 'Sign in').waitFor();
+
+  // Wrong password: one clear message.
+  await signIn(page, careMobile, 'Wrong#Pass1');
+  await page.getByText('Wrong mobile number or password').waitFor();
+
+  // Caretaker: only Shanti PG, no Settings anywhere, owner screens refuse politely.
+  await signIn(page, careMobile);
+  await heading(page, 'Shanti PG').waitFor();
+  assert.equal(await page.getByLabel('Current PG').count(), 0, 'one PG → no switcher');
+  await menu(page).getByRole('link', { name: 'More' }).click();
+  await heading(page, 'More').waitFor();
+  assert.equal(await page.getByRole('main').getByRole('link', { name: 'PG, staff & settings' }).count(), 0);
+  await page.goto(base + '/settings/staff/new');
+  await page.getByText('Only the PG owner can change settings').waitFor();
+
+  // The owner switches the caretaker off (from another phone); the caretaker is signed out.
+  const owner = await open(PHONE);
+  await signIn(owner.page, ownerMobile);
+  await heading(owner.page, 'Green Valley PG').waitFor(); // new phone: first PG by name
+  await owner.page.goto(base + '/settings');
+  await owner.page.getByRole('link', { name: /Sunil Caretaker/ }).click();
+  await heading(owner.page, 'Sunil Caretaker').waitFor();
+  await noA11yProblems(owner.page, 'staff edit');
+  await owner.page.screenshot({ path: path.join(SHOTS, 'phone-staff-edit.png'), fullPage: true });
+  await owner.page.getByRole('button', { name: 'Switch off this login' }).click();
+  await owner.page.getByRole('button', { name: 'Yes, switch off' }).click();
+  await owner.page.getByText(/switched off and signed out/).waitFor();
+  await owner.context.close();
+
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await heading(page, 'Sign in').waitFor();
+  await signIn(page, careMobile);
+  await page.getByText('Your login is switched off. Please ask the owner.').waitFor();
+
+  assert.deepEqual(problems, [], 'no console errors');
   await context.close();
+});
+
+test('laptop: side menu, owner settings, focus follows navigation, skip link', async () => {
+  const { context, page, problems } = await open(LAPTOP);
+  await signUp(page, { name: 'Meera Shah', pg: 'Lotus Girls PG' });
+  const side = menu(page);
+  assert.equal(await side.getByRole('link').count(), 12, 'side menu lists every screen for the owner');
+  await noSidewaysScroll(page, 'laptop home');
+  await noA11yProblems(page, 'laptop home');
+  await page.screenshot({ path: path.join(SHOTS, 'laptop-home.png') });
+
+  await side.getByRole('link', { name: 'PG, staff & settings' }).click();
+  await heading(page, 'PG, staff & settings').waitFor();
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.textContent),
+    'PG, staff & settings',
+    'focus moves to the new screen’s heading',
+  );
+  await page.getByRole('link', { name: /^Lotus Girls PG/ }).click();
+  await heading(page, 'Lotus Girls PG').waitFor();
+  assert.equal(
+    await side.getByRole('link', { name: 'PG, staff & settings' }).getAttribute('aria-current'),
+    'page',
+    'parent stays highlighted',
+  );
+  await page.getByLabel('Address').fill('Plot 12, Baner Road');
+  await page.getByLabel('GSTIN').fill('27abcde1234f1z5');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('PG saved').waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'laptop-settings.png') });
+
+  await page.goto(base + '/');
+  await heading(page, 'Lotus Girls PG').waitFor();
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Skip to content');
+  assert.deepEqual(problems, [], 'no console errors');
+  await context.close();
+});
+
+test('theme: light → dark, remembered after reload, still accessible', async () => {
+  const { context, page, problems } = await open(PHONE, { colorScheme: 'light' });
+  await signUp(page, { pg: 'Dark Mode PG' });
+  const btn = page.getByRole('button', { name: /^Theme:/ });
+  await btn.click(); // same as phone → light
+  await btn.click(); // light → dark
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  await page.reload();
+  await heading(page, 'Dark Mode PG').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  await page.getByTestId('status').getByText('All systems working').waitFor();
+  await noA11yProblems(page, 'dark home');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-home-dark.png') });
+  await page.goto(base + '/settings');
+  await heading(page, 'PG, staff & settings').waitFor();
+  await noA11yProblems(page, 'dark settings');
+  await page.getByRole('button', { name: /^Theme:/ }).click(); // dark → same as phone
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), undefined);
+  assert.deepEqual(problems, []);
+  await context.close();
+});
+
+test('offline: a clear banner appears and clears by itself when the connection is back', async () => {
+  const { context, page } = await open(PHONE);
+  await signUp(page, { pg: 'Offline PG' });
+  await page.getByTestId('status').getByText('All systems working').waitFor();
+
+  await page.route('**/api/**', (route) => route.abort('connectionrefused'));
+  await context.setOffline(true);
+  await page
+    .getByRole('alert')
+    .getByText(/You’re offline/)
+    .waitFor();
+  assert.equal(await page.getByText(/You’re offline/).count(), 1, 'the warning is shown once, not twice');
+  await noSidewaysScroll(page, 'offline banner');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-offline.png') });
+
+  await page.unroute('**/api/**');
+  await context.setOffline(false); // fires 'online' → the app re-checks by itself
+  await page.getByTestId('status').getByText('All systems working').waitFor();
+  assert.equal(await page.getByRole('alert').count(), 0, 'banner gone');
+  await heading(page, 'Offline PG').waitFor();
+  await context.close();
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('installable: manifest and icons are served', async () => {
+  const m = await fetch(base + '/manifest.webmanifest');
+  assert.equal(m.status, 200);
+  const manifest = await m.json();
+  assert.equal(manifest.name, 'Apka PG');
+  for (const icon of manifest.icons) {
+    const r = await fetch(base + icon.src);
+    assert.equal(r.status, 200, icon.src);
+  }
+  assert.equal((await fetch(base + '/apple-touch-icon.png')).status, 200);
+});
+
+test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only look', async () => {
+  const { context, page, problems } = await open(PHONE);
+  await signUp(page, { name: 'Meena Shah', pg: 'Sai Residency' });
+
+  // Home sends the owner to set up rooms; the bed map is empty with a way to start.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await heading(page, 'Bed map').waitFor();
+  await page.getByText('No rooms yet.').waitFor();
+  await page.getByRole('link', { name: 'Set up rooms' }).click();
+  await heading(page, 'Rooms & beds').waitFor();
+
+  // Floors: quick add two, type one, reorder.
+  await page.getByRole('button', { name: '+ 1st floor' }).click();
+  await page.getByText('1st floor added').waitFor();
+  await page.getByRole('button', { name: '+ Ground floor' }).click();
+  await page.getByText('Ground floor added').first().waitFor();
+  await page.getByLabel('Add a floor', { exact: true }).fill('1st floor');
+  await page.getByRole('button', { name: 'Add floor' }).click();
+  await page.getByText('This PG already has a floor with this name').waitFor();
+  await page.getByRole('button', { name: 'Move Ground floor up' }).click();
+  await page.waitForFunction(() =>
+    /Ground floor[\s\S]*1st floor/.test(document.querySelector('.floor-list')?.innerText || ''),
+  );
+  await noA11yProblems(page, 'rooms setup');
+
+  // Add 101–106 on the 1st floor, triple sharing, AC, ₹8,000.
+  await page.getByRole('link', { name: 'Add rooms' }).click();
+  await heading(page, 'Add rooms').waitFor();
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByText('Enter the room number').waitFor();
+  await page.getByText('Enter the rent for one bed, like 8000').waitFor();
+  await page.getByText('Several in a row').click();
+  await page.getByLabel('From').fill('106');
+  await page.getByLabel('To').fill('101');
+  await page.getByText('The last room number must be the same or higher than the first').waitFor();
+  await page.getByLabel('From').fill('101');
+  await page.getByLabel('To').fill('106');
+  await page.getByLabel('Floor').selectOption({ label: '1st floor' });
+  await page.getByLabel('Sharing').selectOption('3');
+  await page.getByText('6 rooms: 101, 102, 103, 104, 105, 106 — 18 beds').waitFor();
+  await page.getByText('AC', { exact: true }).click();
+  await page.getByLabel('Rent per bed, per month').fill('8,000');
+  await noSidewaysScroll(page, 'add rooms');
+  await noA11yProblems(page, 'add rooms');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-add-rooms.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Add 6 rooms' }).click();
+  await page.getByText('6 rooms added with 18 beds').waitFor();
+  await heading(page, 'Rooms & beds').waitFor();
+
+  // One more room on the ground floor: single, non-AC, fixed electricity. Same number refused.
+  await page.getByRole('link', { name: 'Add rooms' }).click();
+  await heading(page, 'Add rooms').waitFor();
+  await page.getByLabel('Room number').fill('101');
+  await page.getByLabel('Floor').selectOption({ label: '1st floor' });
+  await page.getByLabel('Rent per bed, per month').fill('8000');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByText('Room 101 already exists in this PG').waitFor();
+  await page.getByLabel('Room number').fill('g1');
+  await page.getByLabel('Floor').selectOption({ label: 'Ground floor' });
+  await page.getByLabel('Sharing').selectOption('1');
+  await page.getByLabel('Rent per bed, per month').fill('12000.50');
+  await page.getByText('Fixed per bed').click();
+  await page.getByLabel('Electricity per bed, per month').fill('500');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByText('Room G1 added with 1 bed').waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-rooms-setup.png'), fullPage: true });
+
+  // Edit room 106: 3 → 4 beds, new rent.
+  await page.getByRole('link', { name: /^Room 106/ }).click();
+  await heading(page, 'Room 106').waitFor();
+  await page.getByLabel('Sharing').selectOption('4');
+  await page.getByText('Adds a bed.').waitFor();
+  await page.getByLabel('Rent per bed, per month').fill('7500');
+  await noA11yProblems(page, 'edit room');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-edit-room.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('Room 106 saved').waitFor();
+
+  // Bed map: 7 rooms, 20 beds, all vacant; filters; tap a bed.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await heading(page, 'Bed map').waitFor();
+  await page.locator('.bed').first().waitFor();
+  const kpi = (name) => page.locator('.kpi').filter({ hasText: name }).locator('dd');
+  assert.equal(await kpi('Beds').textContent(), '20');
+  assert.equal(await kpi('Vacant').textContent(), '20');
+  assert.equal(await kpi('Occupancy').textContent(), '0%');
+  assert.equal(await page.locator('.bed').count(), 20);
+  await noSidewaysScroll(page, 'bed map');
+  await noA11yProblems(page, 'bed map');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-bed-map.png'), fullPage: true });
+
+  await page.getByLabel('AC', { exact: true }).selectOption('no');
+  await page.getByText('Showing 1 of 7 rooms.').waitFor();
+  assert.equal(await page.locator('.bed').count(), 1);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByLabel('Sharing').selectOption({ label: 'Triple' });
+  await page.getByText('Showing 5 of 7 rooms.').waitFor();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+
+  await page.getByRole('button', { name: 'Bed G1-1, Vacant' }).click();
+  await page
+    .getByText('Rent ₹12,000.50 a month. Electricity: fixed per bed (₹500 a bed).', { exact: false })
+    .waitFor();
+  await page.getByRole('table').getByText('Triple · AC · Attached bath').waitFor();
+
+  // Home: rooms step done and today's figures.
+  await menu(page).getByRole('link', { name: 'Home' }).click();
+  await page.getByText('7 rooms, 20 beds').waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-home-beds.png'), fullPage: true });
+
+  // A caretaker sees the bed map but no setup.
+  const care = newMobile();
+  await page.goto(base + '/settings/staff/new');
+  await heading(page, 'Add staff').waitFor();
+  await page.getByLabel('Name').fill('Raju');
+  await page.getByLabel('Mobile number').fill(care);
+  await page.getByLabel('Their password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Add staff' }).click();
+  await page.getByText('Raju added').waitFor();
+
+  const staff = await open(PHONE);
+  await signIn(staff.page, care);
+  await heading(staff.page, 'Sai Residency').waitFor();
+  await menu(staff.page).getByRole('link', { name: 'Beds' }).click();
+  await heading(staff.page, 'Bed map').waitFor();
+  await staff.page.locator('.bed').first().waitFor();
+  assert.equal(await staff.page.locator('.bed').count(), 20);
+  await staff.page.getByRole('button', { name: 'Bed 101-1, Vacant' }).click();
+  assert.equal(
+    await staff.page.getByRole('link', { name: /Edit room/ }).count(),
+    0,
+    'no edit link for staff',
+  );
+  await staff.page.goto(base + '/settings/rooms');
+  await heading(staff.page, 'Rooms & beds').waitFor();
+  await staff.page.getByText('Only the PG owner can change settings').waitFor();
+
+  // Laptop view of the bed map.
+  const lap = await open(LAPTOP);
+  await lap.context.addCookies(await context.cookies());
+  await lap.page.goto(base + '/beds');
+  await heading(lap.page, 'Bed map').waitFor();
+  await noSidewaysScroll(lap.page, 'laptop bed map');
+  await lap.page.screenshot({ path: path.join(SHOTS, 'laptop-bed-map.png'), fullPage: true });
+
+  for (const p of [problems, staff.problems, lap.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), staff.context.close(), lap.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+// A real 2×2 PNG, as a phone camera file would be (the app turns it into a JPEG before upload).
+const PHOTO = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('tenants: add in steps (draft kept), photo, booking from the bed map, shift, cancel, import', async () => {
+  const { context, page, problems } = await open(PHONE);
+  await signUp(page, { name: 'Kavita Joshi', pg: 'Om Sai PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const floor = await (
+    await page.request.post(`${base}/api/properties/${pid}/floors`, { data: { name: 'Ground' } })
+  ).json();
+  const rooms = await page.request.post(`${base}/api/properties/${pid}/rooms`, {
+    data: {
+      floor_id: floor.id,
+      room_nos: ['101', '102'],
+      sharing: 3,
+      ac: true,
+      balcony: false,
+      attached_bath: true,
+      rent_per_bed: 800000,
+      elec_mode: 'meter',
+    },
+  });
+  assert.equal(rooms.status(), 201);
+
+  // Empty list → add a tenant.
+  await menu(page).getByRole('link', { name: 'Tenants' }).click();
+  await heading(page, 'Tenants').waitFor();
+  await page.getByText('No tenants yet.').waitFor();
+  await noA11yProblems(page, 'tenants empty');
+  await page.getByRole('link', { name: 'Add tenant' }).click();
+  await heading(page, 'Add tenant').waitFor();
+
+  // Draft: type a name, leave, come back — still there.
+  await page.getByLabel('Full name').fill('Ananya Iyer');
+  await page.waitForTimeout(600);
+  await page.goto(base + '/tenants');
+  await heading(page, 'Tenants').waitFor();
+  await page.goto(base + '/tenants/new');
+  await page.getByText('Your unfinished form was kept on this phone.').waitFor();
+  assert.equal(await page.getByLabel('Full name').inputValue(), 'Ananya Iyer');
+
+  // Jump to the end and save: the problems take us back to the right step.
+  await page.getByRole('button', { name: /Step 4/ }).click();
+  await page.getByRole('button', { name: 'Add tenant' }).click();
+  await page.getByRole('heading', { name: '1. Person' }).waitFor();
+  await page.getByText('Enter a 10-digit Indian mobile number').waitFor();
+  await page.getByLabel('Mobile number').fill('98450 12345');
+  await page.getByLabel('Guardian’s mobile').fill('9845098450');
+  await noSidewaysScroll(page, 'add tenant step 1');
+  await noA11yProblems(page, 'add tenant step 1');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-add-tenant-1.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('heading', { name: '2. Bed & dates' }).waitFor();
+  await page.getByLabel('Bed').selectOption({ label: '101-1 · Triple · AC · Attached bath · ₹8,000' });
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('heading', { name: '3. Rent & agreement' }).waitFor();
+  assert.equal(await page.getByLabel('Rent per month').inputValue(), '8000', 'room rent filled in');
+  assert.equal(
+    await page.getByText('Enter the rent').count(),
+    0,
+    'no leftover message once the rent is filled in',
+  );
+  await page.getByLabel('Deposit agreed').fill('16,000');
+  await page.getByText('Yearly', { exact: true }).click();
+  await page.getByText(/Leave empty for 11 months/).waitFor();
+  await noA11yProblems(page, 'add tenant step 3');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-add-tenant-3.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('heading', { name: '4. ID' }).waitFor();
+  await page.getByLabel('ID type').selectOption('aadhaar');
+  await page.getByLabel('ID number').fill('1234 5678 9012');
+  await page
+    .locator('input[type=file]')
+    .first()
+    .setInputFiles({ name: 'front.png', mimeType: 'image/png', buffer: PHOTO });
+  await page.getByAltText('Front preview').waitFor();
+  await noA11yProblems(page, 'add tenant step 4');
+  await page.getByRole('button', { name: 'Add tenant' }).click();
+  await page.getByText('Ananya Iyer added to bed 101-1').waitFor();
+  await heading(page, 'Ananya Iyer').waitFor();
+  await page.getByText('Aadhaar XXXX XXXX 9012').waitFor();
+  const img = page.getByAltText('ID front of Ananya Iyer');
+  await img.waitFor();
+  await page.waitForFunction(() => document.querySelector('.id-thumb')?.naturalWidth > 0);
+  await noSidewaysScroll(page, 'tenant page');
+  await noA11yProblems(page, 'tenant page');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-tenant-page.png'), fullPage: true });
+
+  // The draft is gone after saving.
+  await page.goto(base + '/tenants/new');
+  await page.getByRole('heading', { name: '1. Person' }).waitFor();
+  assert.equal(await page.getByText('Your unfinished form was kept').count(), 0);
+
+  // Booking from the bed map: tap a vacant bed → "Add tenant to 102-1" with the bed already chosen.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await page.getByRole('button', { name: 'Bed 101-1, Occupied, Ananya Iyer' }).waitFor();
+  await page.getByRole('button', { name: 'Bed 102-1, Vacant' }).click();
+  await page.getByRole('link', { name: 'Add tenant to 102-1' }).click();
+  await page.getByLabel('Full name').fill('Rohan Das');
+  await page.getByLabel('Mobile number').fill('9845054321');
+  await page.getByRole('button', { name: 'Next' }).click();
+  assert.equal(
+    await page.getByLabel('Bed').evaluate((s) => s.options[s.selectedIndex].text),
+    '102-1 · Triple · AC · Attached bath · ₹8,000',
+  );
+  const future = await page.evaluate(() => {
+    const d = new Date(Date.now() + 330 * 60000 + 10 * 86400000);
+    return d.toISOString().slice(0, 10);
+  });
+  await page.getByLabel('Move-in date').fill(future);
+  await page.getByText('A future date: this is a booking.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await page.getByRole('button', { name: 'Book bed' }).click();
+  await page.getByText('Rohan Das booked into bed 102-1').waitFor();
+
+  // Shift Ananya to 101-3.
+  await page.goto(base + '/tenants');
+  await page.getByRole('link', { name: /Ananya Iyer/ }).click();
+  await page.getByRole('link', { name: 'Shift bed' }).click();
+  await heading(page, 'Shift Ananya Iyer').waitFor();
+  await page.getByLabel('New bed').selectOption({ label: '101-3 · Triple · AC · Attached bath · ₹8,000' });
+  await noA11yProblems(page, 'shift bed');
+  await page.getByRole('button', { name: 'Shift bed' }).click();
+  await page.getByText('Ananya Iyer moves to bed 101-3').waitFor();
+  await heading(page, 'Ananya Iyer').waitFor();
+
+  // Cancel Rohan's booking.
+  await page.goto(base + '/tenants');
+  await page.getByRole('button', { name: 'Booked' }).click();
+  await page.getByRole('link', { name: /Rohan Das/ }).click();
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByRole('button', { name: 'Yes, cancel' }).click();
+  await page
+    .getByText('Enter the reason', { exact: false })
+    .or(page.getByText('Reason is required'))
+    .first()
+    .waitFor();
+  await page.getByLabel('Reason').fill('Changed plans');
+  await page.getByRole('button', { name: 'Yes, cancel' }).click();
+  await page.getByText('Rohan Das cancelled. The bed is free.').waitFor();
+  await page.getByText('Cancelled: Changed plans').waitFor();
+
+  // Import: a file with a problem → list; fixed file → preview → import.
+  await page.goto(base + '/tenants/import');
+  await heading(page, 'Import tenants').waitFor();
+  const csv = (rows) => Buffer.from(['Name,Mobile,Room,Bed,Move-in date,Rent', ...rows].join('\n'));
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'tenants.csv',
+    mimeType: 'text/csv',
+    buffer: csv(['Meera K,9845011122,102,2,01-11-2026,7500', 'Bad Room,9845011133,999,1,01-11-2026,']),
+  });
+  await page.getByText('Room 999 doesn’t exist in this PG').waitFor();
+  await noA11yProblems(page, 'import errors');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-import-errors.png'), fullPage: true });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'tenants.csv',
+    mimeType: 'text/csv',
+    buffer: csv(['Meera K,9845011122,102,2,01-11-2026,7500', 'Sana Ali,9845011133,102,3,01-11-2026,']),
+  });
+  await page.getByRole('heading', { name: '2 tenants ready' }).waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-import-preview.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Import 2 tenants' }).click();
+  await page.getByText('2 tenants imported').waitFor();
+  await heading(page, 'Tenants').waitFor();
+  await page.getByRole('link', { name: /Sana Ali/ }).waitFor();
+  assert.equal(await page.locator('.menu-list li').count(), 3);
+  await noSidewaysScroll(page, 'tenants list');
+  await noA11yProblems(page, 'tenants list');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-tenants.png'), fullPage: true });
+
+  // Bed map now shows names.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await page.getByRole('button', { name: 'Bed 101-3, Occupied, Ananya Iyer' }).waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-bed-map-tenants.png'), fullPage: true });
+
+  // A caretaker can add tenants but the rent is the room's.
+  const care = newMobile();
+  await page.request.post(`${base}/api/staff`, {
+    data: { name: 'Raju', mobile: care, role: 'caretaker', password: PASSWORD, property_ids: [pid] },
+  });
+  const staff = await open(PHONE);
+  await signIn(staff.page, care);
+  await heading(staff.page, 'Om Sai PG').waitFor();
+  await staff.page.goto(base + '/tenants/new');
+  await staff.page.getByRole('button', { name: /Step 3/ }).click();
+  assert.equal(await staff.page.getByLabel('Rent per month').isDisabled(), true);
+  assert.equal(await staff.page.getByLabel('Monthly discount').count(), 0);
+  await staff.page.goto(base + '/tenants/import');
+  await staff.page.getByText('Only the PG owner can change settings').waitFor();
+
+  for (const p of [problems, staff.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), staff.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('money: opening dues, collect by UPI, receipt, WhatsApp link, reverse, deposit, cancel with refund', async () => {
+  const { context, page, problems } = await open(PHONE);
+  // WhatsApp is outside this test: answer its address with a blank page and remember what was sent.
+  const sent = [];
+  await context.route('https://wa.me/**', (route) => {
+    sent.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<title>WhatsApp</title>' });
+  });
+  await signUp(page, { name: 'Kavita Joshi', pg: 'Om Sai PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](`${base}/api/properties/${pid}${p}`, { data });
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const floor = await api('post', '/floors', { name: 'Ground' });
+  const rooms = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['101', '102'],
+    sharing: 2,
+    ac: false,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 800000,
+    elec_mode: 'meter',
+  });
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const later = new Date(Date.now() + 330 * 60_000 + 7 * 864e5).toISOString().slice(0, 10);
+  const priya = await api('post', '/tenants', {
+    name: 'Priya Nair',
+    mobile: '9845011111',
+    move_in: today,
+    bed_id: rooms.rooms[0].beds[0].id,
+    deposit_agreed: 1000000,
+  });
+
+  // Opening dues from before, on the tenant's page.
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await heading(page, 'Priya Nair').waitFor();
+  await page.getByRole('heading', { name: 'Account' }).waitFor();
+  await page.getByLabel('More actions').selectOption('opening_dues');
+  await page.getByLabel('Amount').fill('8,000');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Opening dues', { exact: true }).waitFor();
+  await page.getByText('Owes', { exact: false }).count();
+
+  // Collect it by UPI: the UTR is required.
+  await page.getByRole('link', { name: 'Collect payment' }).click();
+  await heading(page, 'Collect payment').waitFor();
+  assert.equal(await page.getByLabel('Amount').inputValue(), '8000', 'what they owe, filled in');
+  await page.getByText('UPI', { exact: true }).click();
+  await noA11yProblems(page, 'collect payment');
+  await page.getByRole('button', { name: /Save ₹8,000 and make receipt/ }).click();
+  await page.getByText('Enter the UTR / transaction number').waitFor();
+  await page.getByLabel('UTR / transaction number').fill('4123 9876 5501');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-collect-payment.png'), fullPage: true });
+  await page.getByRole('button', { name: /Save ₹8,000 and make receipt/ }).click();
+  await heading(page, 'Receipt OSP/26-27/0001').waitFor();
+  await page.getByText('Rupees Eight Thousand only').waitFor();
+  await noSidewaysScroll(page, 'receipt');
+  await noA11yProblems(page, 'receipt');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-receipt.png'), fullPage: true });
+  await page.emulateMedia({ media: 'print' });
+  await page.screenshot({ path: path.join(SHOTS, 'phone-receipt-print.png'), fullPage: true });
+  assert.equal(
+    await page.getByRole('button', { name: 'Share on WhatsApp' }).isVisible(),
+    false,
+    'buttons not printed',
+  );
+  await page.emulateMedia({ media: 'screen' });
+
+  // Share on WhatsApp: the message carries a private link that opens without signing in.
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Share on WhatsApp' }).click();
+  await (await popup).waitForLoadState();
+  await page.getByText('Shared link:').waitFor();
+  assert.equal(sent.length, 1);
+  const msg = decodeURIComponent(new URL(sent[0]).searchParams.get('text'));
+  assert.match(sent[0], /^https:\/\/wa\.me\/919845011111\?/);
+  assert.match(msg, /Receipt OSP\/26-27\/0001 — Om Sai PG/);
+  const link = msg.match(/https?:\/\/\S+\/r\/[A-Za-z0-9_-]{43}/)[0];
+  const visitor = await open(PHONE);
+  await visitor.page.goto(link);
+  await visitor.page.getByRole('article', { name: 'Receipt OSP/26-27/0001' }).waitFor();
+  await visitor.page.getByText('Priya Nair').waitFor();
+  assert.equal(
+    await visitor.page.getByText('9845011111').count(),
+    0,
+    'no phone number on the shared receipt',
+  );
+  await noA11yProblems(visitor.page, 'shared receipt');
+  await visitor.page.screenshot({ path: path.join(SHOTS, 'phone-shared-receipt.png'), fullPage: true });
+
+  // Payments screen.
+  await menu(page).getByRole('link', { name: 'Payments' }).click();
+  await heading(page, 'Payments').waitFor();
+  await page.getByText('Priya Nair').waitFor();
+  await noSidewaysScroll(page, 'payments');
+  await noA11yProblems(page, 'payments');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-payments.png'), fullPage: true });
+
+  // Reverse it (the cheque bounced): the receipt says so, the shared link too.
+  await page.getByRole('link', { name: /Priya Nair/ }).click();
+  await heading(page, 'Receipt OSP/26-27/0001').waitFor();
+  await page.getByRole('button', { name: 'Reverse this payment' }).click();
+  await page.getByRole('button', { name: 'Yes, reverse' }).click();
+  await page.getByText('Reason is required').waitFor();
+  await page.getByLabel('Reason').fill('UPI payment failed');
+  await page.getByRole('button', { name: 'Yes, reverse' }).click();
+  await page.getByText(/Reversed on .* UPI payment failed/).waitFor();
+  await visitor.page.reload();
+  await visitor.page.getByText(/Reversed on/).waitFor();
+  assert.equal(await visitor.page.getByText('UPI payment failed').count(), 0, 'reason stays private');
+
+  // The bed map shows the dues corner again.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await page.getByRole('button', { name: 'Bed 101-1, Occupied, Priya Nair, has dues' }).waitFor();
+
+  // Deposit: collected from the tenant's page, on the register.
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await page.getByRole('link', { name: 'Collect deposit' }).click();
+  await heading(page, 'Collect deposit').waitFor();
+  assert.equal(await page.getByLabel('Amount').inputValue(), '10000');
+  await page.getByRole('button', { name: /Save ₹10,000 and make receipt/ }).click();
+  await heading(page, 'Receipt OSP/26-27/0002').waitFor();
+  await page.getByText('Security deposit').waitFor();
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await page.getByRole('heading', { name: 'Statement' }).waitFor();
+  await noSidewaysScroll(page, 'tenant account');
+  await noA11yProblems(page, 'tenant account');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-tenant-account.png'), fullPage: true });
+  await page.goto(`${base}/deposits`);
+  await heading(page, 'Deposit register').waitFor();
+  await page.getByRole('cell', { name: /Priya Nair/ }).waitFor();
+  await noA11yProblems(page, 'deposit register');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-deposits.png'), fullPage: true });
+
+  // A booking with a deposit is cancelled: part refunded, the rest kept.
+  const rahul = await api('post', '/tenants', {
+    name: 'Rahul Verma',
+    mobile: '9845022222',
+    move_in: later,
+    bed_id: rooms.rooms[1].beds[0].id,
+    deposit_agreed: 500000,
+  });
+  await api('post', `/tenants/${rahul.id}/entries`, {
+    type: 'deposit',
+    amount: 500000,
+    mode: 'cash',
+    date: today,
+    idempotency_key: 'e2e-deposit-rahul-0001',
+  });
+  await page.goto(`${base}/tenants/${rahul.id}`);
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByText('Deposit held: ₹5,000').waitFor();
+  await page.getByLabel('Reason').fill('Got a job in another city');
+  await page.getByLabel('Refund to tenant').fill('3000');
+  await page.getByText('₹2,000 is kept as a cancellation charge').waitFor();
+  await page.getByText('Bank', { exact: true }).click();
+  await page.getByLabel('UTR / transaction number').fill('NEFT991');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-cancel-deposit.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Yes, cancel' }).click();
+  await page.getByText('Cancelled: Got a job in another city').waitFor();
+  await page.getByText('Deposit refunded', { exact: true }).waitFor();
+  await page
+    .locator('.statement')
+    .getByText(/Cancellation charge/)
+    .first()
+    .waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-cancelled-booking.png'), fullPage: true });
+
+  // A caretaker collects but can't reverse or add charges.
+  const care = newMobile();
+  await page.request.post(`${base}/api/staff`, {
+    data: { name: 'Raju', mobile: care, role: 'caretaker', password: PASSWORD, property_ids: [pid] },
+  });
+  const staff = await open(PHONE);
+  await signIn(staff.page, care);
+  await heading(staff.page, 'Om Sai PG').waitFor();
+  await staff.page.goto(`${base}/tenants/${priya.id}`);
+  await staff.page.getByRole('heading', { name: 'Statement' }).waitFor();
+  assert.equal(await staff.page.getByLabel('More actions').count(), 0);
+  assert.equal(await staff.page.getByRole('button', { name: 'Reverse' }).count(), 0);
+  await staff.page.getByRole('link', { name: 'OSP/26-27/0002' }).click();
+  await heading(staff.page, 'Receipt OSP/26-27/0002').waitFor();
+  assert.equal(await staff.page.getByRole('button', { name: 'Reverse this payment' }).count(), 0);
+
+  // Laptop: payments with the side menu.
+  const lap = await open(LAPTOP);
+  await signIn(lap.page, me.user.mobile.replace(/^\+91/, ''));
+  await heading(lap.page, 'Om Sai PG').waitFor();
+  await lap.page.goto(`${base}/payments`);
+  await heading(lap.page, 'Payments').waitFor();
+  await lap.page.getByText('Rahul Verma').waitFor();
+  await noA11yProblems(lap.page, 'laptop payments');
+  await lap.page.screenshot({ path: path.join(SHOTS, 'laptop-payments.png'), fullPage: true });
+
+  for (const p of [problems, visitor.problems, staff.problems, lap.problems])
+    assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), visitor.context.close(), staff.context.close(), lap.context.close()]);
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });
