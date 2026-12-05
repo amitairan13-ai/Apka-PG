@@ -2,6 +2,7 @@
 // rows, never stored. These helpers are the only code that writes ledger rows, so the rules live
 // in one place: right sign per kind, receipt numbers without gaps, one tenant locked at a time.
 import { randomUUID } from 'node:crypto';
+import { billStatuses } from './billing.js';
 
 /** What a row means, for statements and receipts. */
 export const KIND_LABEL = {
@@ -168,4 +169,25 @@ export function amountInWords(paise) {
   const p = abs % 100;
   const rupees = `Rupees ${rupeesInWords(r)}`;
   return p ? `${rupees} and ${below100(p)} Paise only` : `${rupees} only`;
+}
+
+/**
+ * Oldest-due-first state of each tenant's dues (rule 10): Map tenantId → allocate() result, with the
+ * status of every bill. graceDays: the PG's grace days.
+ */
+export async function duesStates(db, tenantIds, { today, graceDays }) {
+  const by = new Map(tenantIds.map((id) => [id, []]));
+  if (tenantIds.length) {
+    const { rows } = await db.query(
+      `SELECT l.id, l.tenant_id, l.kind, l.amount, l.entry_date, l.seq, l.reverses_id, l.invoice_id, l.opening,
+              CASE WHEN l.kind = 'invoice' THEN i.due_date END AS due_date
+         FROM ledger l LEFT JOIN invoices i ON i.id = l.invoice_id
+        WHERE l.tenant_id = ANY($1::uuid[]) AND l.bucket = 'dues'`,
+      [tenantIds],
+    );
+    for (const r of rows) by.get(r.tenant_id).push(r);
+  }
+  const out = new Map();
+  for (const [id, rows] of by) out.set(id, billStatuses(rows, { today, graceDays }));
+  return out;
 }

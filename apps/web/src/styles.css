@@ -1737,6 +1737,133 @@ p {
   min-width: 180px;
 }
 
+/* ── Milestone 5: monthly billing ── */
+.nowrap {
+  white-space: nowrap;
+}
+/* ─────────────────────────────────────── */
+.month-nav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 16px;
+}
+.month-nav .btn {
+  min-width: 48px;
+  font-size: 22px;
+  line-height: 1;
+}
+.month-name {
+  margin: 0;
+  flex: 1;
+  text-align: center;
+  font-size: 20px;
+}
+.meter-list,
+.preview-list {
+  list-style: none;
+  margin: 8px 0 16px;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.meter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.meter-row > .mut {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+.meter-row.is-editing {
+  display: block;
+}
+.meter-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+  align-items: start;
+}
+.meter-form > b,
+.meter-form > .meter-calc,
+.meter-form > .form-error,
+.meter-form > .row {
+  grid-column: 1 / -1;
+}
+.meter-calc {
+  min-height: 1.4em;
+  margin: 0 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.preview-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.preview-list li > details {
+  flex: 1;
+}
+.preview-list summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  min-height: 32px;
+  align-items: center;
+}
+.preview-list b,
+.preview-list summary b {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.bill-lines {
+  width: 100%;
+  margin: 12px 0 6px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.bill-lines th {
+  text-align: left;
+  font-weight: 500;
+  padding: 6px 8px 6px 0;
+  overflow-wrap: anywhere;
+}
+.bill-lines td {
+  text-align: right;
+  white-space: nowrap;
+  padding: 6px 0;
+  vertical-align: top;
+}
+.bill-lines tbody tr {
+  border-bottom: 1px dashed var(--line);
+}
+.bill-lines tfoot th,
+.bill-lines tfoot td {
+  padding-top: 10px;
+  font-size: 20px;
+  font-weight: 800;
+  border-top: 2px solid var(--ink);
+}
+.receipt.is-reversed .bill-lines tfoot td {
+  text-decoration: line-through;
+  color: var(--mut);
+}
+.bill-state {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+.bill-upi {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--soft);
+}
+
 @media print {
   .top,
   .side,

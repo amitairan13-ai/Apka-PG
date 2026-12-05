@@ -11,6 +11,7 @@ import { crossSiteGuard, loadUser } from './auth/middleware.js';
 import { authRoutes } from './routes/auth.js';
 import { propertyRoutes } from './routes/properties.js';
 import { roomRoutes } from './routes/rooms.js';
+import { billingRoutes } from './routes/billing.js';
 import { moneyRoutes, publicReceiptRoutes } from './routes/money.js';
 import { tenantImportRoutes } from './routes/tenantImport.js';
 import { tenantRoutes } from './routes/tenants.js';
@@ -86,6 +87,7 @@ export function createApp({ pool, config, logger, storage = createStorage(config
   api.use('/properties/:propertyId', tenantImportRoutes({ pool, config }));
   api.use('/properties/:propertyId', tenantRoutes({ pool, config, storage }));
   api.use('/properties/:propertyId', moneyRoutes({ pool, config }));
+  api.use('/properties/:propertyId', billingRoutes({ pool, config }));
   api.use('/r', publicReceiptRoutes({ pool }));
   api.use('/staff', staffRoutes({ pool, config }));
 

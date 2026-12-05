@@ -22,6 +22,9 @@ export const PERMISSIONS = {
   'money.collect': ALL, // collect payments and deposits, share receipts
   'money.adjust': OWNER_MANAGER, // charges, credits, refund an advance, opening balances, deposit refund / keep
   'money.reverse': OWNER_MANAGER, // reversals (caretakers can't, brief §4)
+  'billing.view': ALL, // billing screen, bills
+  'billing.meter': ALL, // meter readings (locked once billed)
+  'billing.generate': OWNER_MANAGER, // generate bills, apply late fees (caretakers can't, brief §4)
 };
 
 export function can(role, action) {

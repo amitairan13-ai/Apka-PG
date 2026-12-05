@@ -32,6 +32,7 @@ import {
 import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
 import { formatMobile } from './account.jsx';
+import { ChangeRent, monthName } from './billing.jsx';
 import { DepositOnCancel, TenantAccount } from './money.jsx';
 import { BackLink, LoadError, Loading, NotFoundInline } from './settings.jsx';
 
@@ -137,7 +138,13 @@ export function TenantsList() {
                     <small class="mut">
                       {formatRupees(t.rent)} · {t.state === 'booked' ? 'moves in' : 'moved in'}{' '}
                       {formatDate(t.move_in)}
-                      {t.dues > 0 && <span class="due-text"> · owes {formatRupees(t.dues)}</span>}
+                      {t.dues > 0 && (
+                        <span class={t.overdue > 0 ? 'due-text' : ''}>
+                          {' '}
+                          · owes {formatRupees(t.dues)}
+                          {t.overdue > 0 ? ' (overdue)' : ''}
+                        </span>
+                      )}
                     </small>
                   </span>
                   <Icon name="chevron" size={18} class="chev" />
@@ -886,6 +893,7 @@ function Facts({ items }) {
 }
 
 function TenantView({ pg, t, reload }) {
+  const { canRent } = useTenantPg();
   const active = t.status === 'active';
   const charges = [
     t.food_charge && `Food ${formatRupees(t.food_charge)}`,
@@ -918,6 +926,10 @@ function TenantView({ pg, t, reload }) {
       <Facts
         items={[
           ['Rent', `${formatRupees(t.rent)} a month`],
+          t.next_rent && [
+            'New rent',
+            `${formatRupees(t.next_rent.rent)} a month from ${monthName(t.next_rent.from_month)}`,
+          ],
           t.monthly_discount > 0 && ['Discount', `${formatRupees(t.monthly_discount)} a month`],
           [t.state === 'booked' ? 'Moves in' : 'Moved in', formatDate(t.move_in)],
           ['Deposit agreed', formatRupees(t.deposit_agreed)],
@@ -942,6 +954,7 @@ function TenantView({ pg, t, reload }) {
           <Link href={`/tenants/${t.id}/shift`} class="btn btn-small btn-outline">
             Shift bed
           </Link>
+          {canRent && <ChangeRent pg={pg} t={t} onDone={reload} />}
         </div>
       )}
 

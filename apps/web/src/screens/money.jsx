@@ -20,6 +20,7 @@ import { can, currentProperty, useSession } from '../session.js';
 import { addDays, formatDate, STATE, tenantsPath, todayIndia } from '../tenants.js';
 import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
+import { InvoiceCard, TenantBills } from './billing.jsx';
 import { BackLink, LoadError, Loading, NotFoundInline } from './settings.jsx';
 
 const invalid = (fields) => Promise.resolve({ ok: false, status: 400, error: null, fields, data: null });
@@ -585,7 +586,7 @@ function ReceiptView({ pg, r, reload }) {
   );
 }
 
-function ReverseForm({ pg, entryId, what, onDone, onCancel }) {
+export function ReverseForm({ pg, entryId, what, onDone, onCancel }) {
   const f = useForm({ reason: '' });
   return (
     <form
@@ -626,7 +627,11 @@ function ReverseForm({ pg, entryId, what, onDone, onCancel }) {
 export function PublicReceipt({ token }) {
   const d = useLoad(`/r/${encodeURIComponent(token)}`);
   useEffect(() => {
-    document.title = d.data ? `Receipt ${d.data.receipt_no}` : 'Receipt';
+    document.title = !d.data
+      ? 'Receipt'
+      : d.data.type === 'invoice'
+        ? `Bill ${d.data.invoice_no}`
+        : `Receipt ${d.data.receipt_no}`;
   }, [d.data]);
   return (
     <main id="main" class="public-receipt">
@@ -634,10 +639,8 @@ export function PublicReceipt({ token }) {
         <Loading />
       ) : d.error ? (
         <div class="empty-big">
-          <h1 class="page-title">Receipt not available</h1>
-          <p>
-            {d.status === 404 ? d.error : 'Couldn’t load the receipt. Check your internet and try again.'}
-          </p>
+          <h1 class="page-title">Link not available</h1>
+          <p>{d.status === 404 ? d.error : 'Couldn’t load it. Check your internet and try again.'}</p>
           {d.status !== 404 && (
             <button type="button" class="btn" onClick={d.reload}>
               Try again
@@ -646,8 +649,10 @@ export function PublicReceipt({ token }) {
         </div>
       ) : (
         <>
-          <h1 class="sr-only">Receipt {d.data.receipt_no}</h1>
-          <ReceiptCard r={d.data} />
+          <h1 class="sr-only">
+            {d.data.type === 'invoice' ? `Bill ${d.data.invoice_no}` : `Receipt ${d.data.receipt_no}`}
+          </h1>
+          {d.data.type === 'invoice' ? <InvoiceCard inv={d.data} /> : <ReceiptCard r={d.data} />}
           <p class="no-print center">
             <button type="button" class="btn btn-outline" onClick={() => window.print()}>
               Print / Save as PDF
@@ -791,6 +796,12 @@ export function TenantAccount({ pg, t }) {
           <dt>Deposit held</dt>
           <dd>{formatRupees(a.deposit_held)}</dd>
         </div>
+        {a.overdue > 0 && (
+          <div class="kpi kpi-due">
+            <dt>Overdue</dt>
+            <dd>{formatRupees(a.overdue)}</dd>
+          </div>
+        )}
         {a.deposit_due > 0 && (
           <div class="kpi">
             <dt>Deposit to collect</dt>
@@ -856,6 +867,7 @@ export function TenantAccount({ pg, t }) {
           onCancel={() => setReverse(null)}
         />
       )}
+      <TenantBills bills={a.bills} />
       <h3>Statement</h3>
       {a.entries.length === 0 ? (
         <p class="mut">No money entries yet.</p>
@@ -878,6 +890,9 @@ export function TenantAccount({ pg, t }) {
                   {e.reversed && <small class="due-text">Reversed: {e.reversed.reason}</small>}
                   <span class="st-links">
                     {e.receipt_no && <Link href={`/receipts/${e.id}`}>{e.receipt_no}</Link>}
+                    {e.invoice_id && e.kind === 'invoice' && (
+                      <Link href={`/invoices/${e.invoice_id}`}>View bill</Link>
+                    )}
                     {canReverse && !e.reversed && e.kind !== 'reversal' && (
                       <button
                         type="button"

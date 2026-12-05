@@ -20,6 +20,12 @@ Clickable design: [`docs/prototype.html`](docs/prototype.html). Stack and rules:
   bank / card / cheque), receipts numbered `CODE/26-27/0001` with print / PDF and a private WhatsApp
   link, reversals with a reason, charges, credits, advance refunds, opening balances, deposit register,
   booking cancellation with deposit refund or cancellation charge, dues marker on the bed map.
+- **Milestone 5 — monthly billing:** PG billing rules (calendar month or from move-in date, due day,
+  grace days, late fee, electricity rate, GST), meter readings per room, preview then make a month's
+  bills in one go (rent, food, laundry, parking, discount, electricity), bills numbered
+  `CODE/INV/26-27/0001` with print / PDF and a private WhatsApp link, status per bill (paid, part paid,
+  unpaid, overdue) paying the oldest bill first, late fees, cancel a wrong bill, change rent from a
+  month not yet billed, overdue marker on the bed map.
 
 ## Run it on your computer
 

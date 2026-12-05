@@ -44,3 +44,13 @@ export async function withTransaction(pool, fn, { isolation = 'serializable', re
     }
   }
 }
+
+/**
+ * Runs queries one after another and returns their results in order. Use it instead of
+ * Promise.all when `db` may be a transaction's single connection, which can't run two at once.
+ */
+export async function inOrder(thunks) {
+  const out = [];
+  for (const run of thunks) out.push(await run());
+  return out;
+}

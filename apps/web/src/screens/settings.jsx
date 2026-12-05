@@ -5,11 +5,15 @@ import {
   FormError,
   MobileField,
   PasswordField,
+  RupeeField,
+  Segmented,
+  SelectField,
   Submit,
   TextField,
   useForm,
 } from '../forms.jsx';
 import { Icon } from '../icons.jsx';
+import { formatRupees, parseRupees, rupeesInput } from '../money.js';
 import { Link, navigate } from '../router.jsx';
 import { can, currentProperty, refresh, useSession } from '../session.js';
 import { toast } from '../toast.jsx';
@@ -182,7 +186,23 @@ function PgFormInner({ pg }) {
     default_agreement_months: String(pg?.default_agreement_months ?? 11),
     default_lock_in_months: String(pg?.default_lock_in_months ?? 0),
     receipt_code: pg?.receipt_code || '',
+    billing_cycle: pg?.billing_cycle || 'calendar',
+    due_day: String(pg?.due_day ?? 5),
+    grace_days: String(pg?.grace_days ?? 3),
+    late_fee: rupeesInput(pg?.late_fee ?? 20000),
+    unit_rate: rupeesInput(pg?.unit_rate ?? 1000),
+    gst_pct: String(pg?.gst_pct ?? 0),
+    first_bill_month: pg?.first_bill_month || '',
   });
+  const BILLING = [
+    'billing_cycle',
+    'due_day',
+    'grace_days',
+    'late_fee',
+    'unit_rate',
+    'gst_pct',
+    'first_bill_month',
+  ];
   const DEFAULTS = ['default_notice_days', 'default_agreement_months', 'default_lock_in_months'];
   const save = (v) => {
     const body = { ...v };
@@ -192,6 +212,20 @@ function PgFormInner({ pg }) {
       if (!pg) delete body[k];
       else if (!/^\d{1,3}$/.test(String(v[k]).trim())) errors[k] = 'Enter a whole number';
       else body[k] = Number(v[k]);
+    }
+    if (!pg) for (const k of BILLING) delete body[k];
+    else {
+      for (const k of ['due_day', 'grace_days']) {
+        if (!/^\d{1,2}$/.test(String(v[k]).trim())) errors[k] = 'Enter a whole number';
+        else body[k] = Number(v[k]);
+      }
+      body.gst_pct = Number(v.gst_pct);
+      for (const k of ['late_fee', 'unit_rate']) {
+        const x = parseRupees(v[k]);
+        if (x === null || Number.isNaN(x)) errors[k] = 'Enter an amount like 200';
+        else body[k] = x;
+      }
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(v.first_bill_month)) errors.first_bill_month = 'Choose a month';
     }
     if (Object.keys(errors).length)
       return Promise.resolve({ ok: false, status: 400, error: null, fields: errors, data: null });
@@ -309,6 +343,83 @@ function PgFormInner({ pg }) {
                 error={f.errors.default_lock_in_months}
                 maxLength={2}
               />
+            </div>
+          </fieldset>
+        )}
+        {pg && (
+          <fieldset class="field">
+            <legend>Monthly bills</legend>
+            <Segmented
+              legend="Bill period"
+              name="billing_cycle"
+              value={f.values.billing_cycle}
+              options={[
+                ['calendar', 'Calendar month'],
+                ['anniversary', 'From move-in date'],
+              ]}
+              onChange={(x) => f.setValues((o) => ({ ...o, billing_cycle: x }))}
+              error={f.errors.billing_cycle}
+            />
+            <p class="mut small">Can’t change once the first bills are made.</p>
+            <TextField
+              label="Bills start from"
+              type="month"
+              value={f.values.first_bill_month}
+              onInput={f.set('first_bill_month')}
+              error={f.errors.first_bill_month}
+              hint="Dues from before this go in as opening dues on each tenant’s page."
+            />
+            <div class="grid3">
+              <TextField
+                label="Due day of the month"
+                inputMode="numeric"
+                value={f.values.due_day}
+                onInput={f.set('due_day')}
+                error={f.errors.due_day}
+                hint={
+                  f.values.billing_cycle === 'calendar'
+                    ? '1 to 28'
+                    : 'From move-in date: due on the first day'
+                }
+                maxLength={2}
+              />
+              <TextField
+                label="Grace days"
+                inputMode="numeric"
+                value={f.values.grace_days}
+                onInput={f.set('grace_days')}
+                error={f.errors.grace_days}
+                hint="Days after the due date before it counts as late"
+                maxLength={2}
+              />
+              <RupeeField
+                label="Late fee (once per bill)"
+                value={f.values.late_fee}
+                onInput={f.set('late_fee')}
+                error={f.errors.late_fee}
+                hint="0 for no late fee"
+              />
+            </div>
+            <div class="grid3">
+              <RupeeField
+                label="Electricity per unit"
+                value={f.values.unit_rate}
+                onInput={f.set('unit_rate')}
+                error={f.errors.unit_rate}
+                hint={`For meter rooms, e.g. 100 units = ${formatRupees((parseRupees(f.values.unit_rate) || 0) * 100)}`}
+              />
+              <SelectField
+                label="GST on bills"
+                value={f.values.gst_pct}
+                onChange={(x) => f.setValues((o) => ({ ...o, gst_pct: x }))}
+                error={f.errors.gst_pct}
+              >
+                {['0', '5', '12', '18', '28'].map((x) => (
+                  <option key={x} value={x}>
+                    {x === '0' ? 'No GST' : `${x}%`}
+                  </option>
+                ))}
+              </SelectField>
             </div>
           </fieldset>
         )}

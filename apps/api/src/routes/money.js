@@ -6,13 +6,14 @@ import express from 'express';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { addDays, isRealDate, todayIndia } from '../dates.js';
-import { withTransaction } from '../db/tx.js';
+import { inOrder, withTransaction } from '../db/tx.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { validate } from '../http/validate.js';
 import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
 import { can } from '../auth/permissions.js';
 import {
   addEntries,
+  duesStates,
   amountInWords,
   balanceOf,
   balances,
@@ -23,6 +24,7 @@ import {
   MODES,
 } from '../ledger.js';
 import { optionalText, text } from '../schemas.js';
+import { invoiceOf } from './billing.js';
 import { date } from '../tenantRules.js';
 
 // What staff can enter, and how each becomes a ledger row.
@@ -150,15 +152,27 @@ export async function loadTenantRow(c, propertyId, tenantId) {
 const ENTRY_COLS = `l.id, l.seq, l.group_id, l.bucket, l.kind, l.amount, l.entry_date, l.opening, l.note, l.mode,
   l.reference, l.receipt_no, l.reverses_id, l.created_at, u.name AS created_by_name,
   o.kind AS reverses_kind, o.receipt_no AS reverses_receipt, o.entry_date AS reverses_date,
-  r.id AS reversed_by, r.entry_date AS reversed_on, r.note AS reversed_reason`;
+  r.id AS reversed_by, r.entry_date AS reversed_on, r.note AS reversed_reason,
+  l.invoice_id, bi.invoice_no, oi.invoice_no AS reverses_invoice`;
 const ENTRY_JOINS = `JOIN users u ON u.id = l.created_by
   LEFT JOIN ledger o ON o.id = l.reverses_id
-  LEFT JOIN ledger r ON r.reverses_id = l.id`;
+  LEFT JOIN ledger r ON r.reverses_id = l.id
+  LEFT JOIN invoices bi ON bi.id = l.invoice_id
+  LEFT JOIN invoices oi ON oi.id = o.invoice_id`;
 
 function describe(e) {
   let label = KIND_LABEL[e.kind];
   if (e.opening) label = e.bucket === 'deposit' ? 'Deposit already held' : 'Opening dues';
-  if (e.kind === 'reversal') label = `Reversal of ${e.reverses_receipt || KIND_LABEL[e.reverses_kind]}`;
+  if (e.kind === 'invoice') label = `Bill ${e.invoice_no}`;
+  if (e.kind === 'latefee') label = `Late fee · ${e.invoice_no}`;
+  if (e.kind === 'reversal') {
+    const what =
+      e.reverses_receipt ||
+      (e.reverses_kind === 'invoice' ? `bill ${e.reverses_invoice}` : null) ||
+      (e.reverses_kind === 'latefee' ? `late fee · ${e.reverses_invoice}` : null) ||
+      KIND_LABEL[e.reverses_kind].toLowerCase();
+    label = `Reversal of ${what}`;
+  }
   return {
     id: e.id,
     group_id: e.group_id,
@@ -173,6 +187,7 @@ function describe(e) {
     mode_label: e.mode ? MODE_LABEL[e.mode] : null,
     reference: e.reference,
     receipt_no: e.receipt_no,
+    invoice_id: e.invoice_id,
     reverses_id: e.reverses_id,
     reversed: e.reversed_by ? { id: e.reversed_by, date: e.reversed_on, reason: e.reversed_reason } : null,
     created_by: e.created_by_name,
@@ -193,9 +208,26 @@ export async function accountOf(db, tenant) {
     return { ...describe(e), balance: run[e.bucket] };
   });
   const b = await balanceOf(db, tenant.id);
+  const { rows: pr } = await db.query('SELECT grace_days FROM properties WHERE id = $1', [
+    tenant.property_id,
+  ]);
+  const st = (await duesStates(db, [tenant.id], { today: todayIndia(), graceDays: pr[0].grace_days })).get(
+    tenant.id,
+  );
+  const { rows: bills } = await db.query(
+    `SELECT id, invoice_no, month, period_start, period_end, due_date, total FROM invoices
+      WHERE tenant_id = $1 ORDER BY month DESC`,
+    [tenant.id],
+  );
   return {
     tenant_id: tenant.id,
     dues: b.dues,
+    overdue: st.overdue,
+    oldest_due: st.oldest_due,
+    bills: bills.map((x) => {
+      const s = st.map.get(x.id) || { status: 'paid', paid: 0, due: 0 }; // a ₹0 bill has no ledger row
+      return { ...x, status: s.status, paid: s.paid ?? 0, due: s.due ?? 0 };
+    }),
     deposit_held: b.deposit,
     deposit_agreed: tenant.deposit_agreed,
     deposit_received: b.depositReceived,
@@ -229,16 +261,18 @@ async function bedOn(db, tenantId, day) {
 
 /** What a receipt shows. `full` adds what only signed-in staff see (tenant's mobile, share link). */
 export async function receiptOf(db, entry, { full = false } = {}) {
-  const [{ rows: pr }, { rows: tr }, { rows: links }] = await Promise.all([
-    db.query(
-      'SELECT name, address, city, phone, gstin FROM properties p JOIN ledger l ON l.property_id = p.id WHERE l.id = $1',
-      [entry.id],
-    ),
-    db.query(
-      'SELECT t.id, t.name, t.mobile FROM tenants t JOIN ledger l ON l.tenant_id = t.id WHERE l.id = $1',
-      [entry.id],
-    ),
-    db.query('SELECT token, disabled_at FROM receipt_links WHERE ledger_id = $1', [entry.id]),
+  const [{ rows: pr }, { rows: tr }, { rows: links }] = await inOrder([
+    () =>
+      db.query(
+        'SELECT name, address, city, phone, gstin FROM properties p JOIN ledger l ON l.property_id = p.id WHERE l.id = $1',
+        [entry.id],
+      ),
+    () =>
+      db.query(
+        'SELECT t.id, t.name, t.mobile FROM tenants t JOIN ledger l ON l.tenant_id = t.id WHERE l.id = $1',
+        [entry.id],
+      ),
+    () => db.query('SELECT token, disabled_at FROM receipt_links WHERE ledger_id = $1', [entry.id]),
   ]);
   const t = tr[0];
   const d = describe(entry);
@@ -405,6 +439,15 @@ export function moneyRoutes({ pool }) {
                 AND NOT EXISTS (SELECT 1 FROM ledger r WHERE r.reverses_id = l.id) ORDER BY l.seq`,
             [e.group_id],
           );
+          if (e.kind === 'invoice') {
+            // Cancelling a bill also cancels its late fee: nothing is owed on a cancelled bill.
+            const { rows: fees } = await c.query(
+              `SELECT l.* FROM ledger l WHERE l.invoice_id = $1 AND l.kind = 'latefee'
+                  AND NOT EXISTS (SELECT 1 FROM ledger r WHERE r.reverses_id = l.id)`,
+              [e.invoice_id],
+            );
+            group.push(...fees);
+          }
           const bal = await balanceOf(c, e.tenant_id);
           const depositAfter =
             bal.deposit - group.filter((g) => g.bucket === 'deposit').reduce((s, g) => s + g.amount, 0);
@@ -620,18 +663,23 @@ export function publicReceiptRoutes({ pool }) {
     const token = req.params.token;
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw notFound('Receipt');
     const { rows } = await pool.query(
-      'SELECT ledger_id FROM receipt_links WHERE token = $1 AND disabled_at IS NULL',
+      'SELECT ledger_id, invoice_id FROM receipt_links WHERE token = $1 AND disabled_at IS NULL',
       [token],
     );
-    if (!rows[0])
-      throw new AppError(404, 'NOT_FOUND', 'This receipt link is not active. Ask your PG for a new one.');
+    if (!rows[0]) throw new AppError(404, 'NOT_FOUND', 'This link is not active. Ask your PG for a new one.');
+    res.set('X-Robots-Tag', 'noindex, nofollow');
+    res.set('Referrer-Policy', 'no-referrer');
+    if (rows[0].invoice_id) {
+      const { rows: inv } = await pool.query('SELECT * FROM invoices WHERE id = $1', [rows[0].invoice_id]);
+      return res.json(await invoiceOf(pool, inv[0]));
+    }
     const { rows: e } = await pool.query(
       `SELECT ${ENTRY_COLS} FROM ledger l ${ENTRY_JOINS} WHERE l.id = $1`,
       [rows[0].ledger_id],
     );
     res.set('X-Robots-Tag', 'noindex, nofollow');
     res.set('Referrer-Policy', 'no-referrer');
-    res.json(await receiptOf(pool, e[0]));
+    res.json({ type: 'receipt', ...(await receiptOf(pool, e[0])) });
   });
   return r;
 }

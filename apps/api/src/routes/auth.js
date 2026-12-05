@@ -35,6 +35,13 @@ export const publicProperty = (p) => ({
   default_agreement_months: p.default_agreement_months,
   default_lock_in_months: p.default_lock_in_months,
   receipt_code: p.receipt_code,
+  billing_cycle: p.billing_cycle,
+  due_day: p.due_day,
+  grace_days: p.grace_days,
+  late_fee: p.late_fee,
+  unit_rate: p.unit_rate,
+  gst_pct: p.gst_pct,
+  first_bill_month: p.first_bill_month,
 });
 
 /** Everything the app needs after sign-in. */

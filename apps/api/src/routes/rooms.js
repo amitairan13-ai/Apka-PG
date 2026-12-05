@@ -5,7 +5,7 @@ import express from 'express';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { bedStatuses, occupiedBedIds } from '../beds.js';
-import { withTransaction } from '../db/tx.js';
+import { inOrder, withTransaction } from '../db/tx.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { validate } from '../http/validate.js';
 import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
@@ -228,15 +228,18 @@ const roomsTaken = (nos) =>
 
 /** Everything the bed map and the rooms screen need, in one answer. */
 async function propertySetup(db, propertyId) {
-  const [floors, rooms, beds, statuses] = await Promise.all([
-    db.query('SELECT * FROM floors WHERE property_id = $1 AND NOT archived ORDER BY sort_order, created_at', [
-      propertyId,
-    ]),
-    db.query('SELECT * FROM rooms WHERE property_id = $1 AND NOT archived', [propertyId]),
-    db.query('SELECT id, room_id, bed_no, archived FROM beds WHERE property_id = $1 AND NOT archived', [
-      propertyId,
-    ]),
-    bedStatuses(db, propertyId),
+  const [floors, rooms, beds, statuses] = await inOrder([
+    () =>
+      db.query(
+        'SELECT * FROM floors WHERE property_id = $1 AND NOT archived ORDER BY sort_order, created_at',
+        [propertyId],
+      ),
+    () => db.query('SELECT * FROM rooms WHERE property_id = $1 AND NOT archived', [propertyId]),
+    () =>
+      db.query('SELECT id, room_id, bed_no, archived FROM beds WHERE property_id = $1 AND NOT archived', [
+        propertyId,
+      ]),
+    () => bedStatuses(db, propertyId),
   ]);
   const list = rooms.rows
     .sort((a, b) => naturalCompare(a.room_no, b.room_no))

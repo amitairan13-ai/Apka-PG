@@ -47,13 +47,7 @@ export const SECTIONS = [
     title: 'Monthly billing',
     icon: 'bill',
     group: 'Money',
-    milestone: 5,
-    blurb: 'Generate every tenant’s monthly bill in one go: rent, food, laundry, parking and electricity.',
-    points: [
-      'Meter readings per room, split fairly by days stayed',
-      'Running it twice never makes double bills',
-      'Late fees only after the due date and grace days',
-    ],
+    ready: true,
   },
   {
     path: '/dues',
@@ -137,6 +131,7 @@ const EXTRA = [
   { path: '/settings/rooms/new', label: 'Add rooms', parent: '/settings' },
   { path: '/payments/new', label: 'Collect payment', parent: '/payments' },
   { path: /^\/receipts\/[^/]+$/, label: 'Receipt', parent: '/payments' },
+  { path: /^\/invoices\/[^/]+$/, label: 'Bill', parent: '/billing' },
   { path: /^\/settings\/rooms\/[^/]+$/, label: 'Room', parent: '/settings' },
 ];
 

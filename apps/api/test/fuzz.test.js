@@ -31,6 +31,18 @@ const JUNK = [
 ];
 
 const FIELDS = [
+  'dry_run',
+  'opening',
+  'closing',
+  'from_month',
+  'rent',
+  'billing_cycle',
+  'due_day',
+  'grace_days',
+  'late_fee',
+  'unit_rate',
+  'gst_pct',
+  'first_bill_month',
   'name',
   'mobile',
   'password',
@@ -127,7 +139,19 @@ test('junk in every field of every route never causes a server error', async () 
     idempotency_key: 'fuzz-payment-key-0001',
   });
   const eid = pay.body.id;
+  const thisMonth = todayIndia().slice(0, 7);
+  await a.patch(`/properties/${propertyId}`, { first_bill_month: thisMonth });
+  const gen = await a.post(`${pg}/billing/${thisMonth}/generate`, {});
+  assert.equal(gen.status, 201, JSON.stringify(gen.body));
+  const bills = (await a.get(`${pg}/billing/${thisMonth}`)).body.bills;
+  const iid = bills[0].id;
   const routes = [
+    ['POST', `${pg}/billing/${thisMonth}/generate`],
+    ['POST', `${pg}/billing/${thisMonth}/late-fees`],
+    ['PUT', `${pg}/meter-readings/${thisMonth}/${roomId}`],
+    ['POST', `${pg}/tenants/${tid}/rent`],
+    ['POST', `${pg}/invoices/${iid}/link`],
+    ['POST', `${pg}/invoices/${iid}/link/off`],
     ['POST', `${pg}/tenants/${tid}/entries`],
     ['POST', `${pg}/entries/${eid}/reverse`],
     ['POST', `${pg}/entries/${eid}/link`],
@@ -178,6 +202,8 @@ test('junk in every field of every route never causes a server error', async () 
       `${pg}/rooms/${id}`,
       `${pg}/tenants/${id}/account`,
       `${pg}/entries/${id}/receipt`,
+      `${pg}/invoices/${id}`,
+      `${pg}/billing/${id}`,
       `/r/${id}`,
       `${pg}/payments?from=${id}&q=${id}`,
     ]) {

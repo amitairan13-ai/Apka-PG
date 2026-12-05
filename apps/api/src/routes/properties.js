@@ -2,11 +2,12 @@
 import express from 'express';
 import { z } from 'zod';
 import { audit } from '../audit.js';
+import { addMonths, todayIndia } from '../dates.js';
 import { withTransaction } from '../db/tx.js';
 import { badRequest, conflict } from '../http/errors.js';
 import { validate } from '../http/validate.js';
 import { listProperties, loadProperty, requirePermission } from '../auth/middleware.js';
-import { gstinOrEmpty, optionalText, phoneOrEmpty, text, upiOrEmpty } from '../schemas.js';
+import { gstinOrEmpty, optionalText, paise, phoneOrEmpty, text, upiOrEmpty } from '../schemas.js';
 import { publicProperty } from './auth.js';
 
 export const MAX_PROPERTIES = 50;
@@ -37,6 +38,22 @@ const editBody = z.object({
     .max(20, 'Receipt code: 2 to 5 letters, like OSP')
     .transform((v) => v.replace(/\s+/g, '').toUpperCase())
     .pipe(z.string().regex(/^[A-Z]{2,5}$/, 'Receipt code: 2 to 5 letters, like OSP'))
+    .optional(),
+  billing_cycle: z.enum(['calendar', 'anniversary'], { error: 'Choose a billing cycle' }).optional(),
+  due_day: whole('Due day', 1, 28).optional(),
+  grace_days: whole('Grace days', 0, 60).optional(),
+  late_fee: paise('Late fee', 5_000_000).optional(),
+  unit_rate: paise('Electricity rate', 10_000).optional(),
+  gst_pct: z
+    .union(
+      [0, 5, 12, 18, 28].map((n) => z.literal(n)),
+      { error: 'GST is 0, 5, 12, 18 or 28%' },
+    )
+    .optional(),
+  first_bill_month: z
+    .string()
+    .regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/, 'Choose a month')
+    .refine((m) => m >= '2000-01', 'Choose a month')
     .optional(),
 });
 
@@ -93,6 +110,11 @@ export function propertyRoutes({ pool }) {
     const b = req.valid.body;
     const changes = Object.fromEntries(Object.entries(b).filter(([, v]) => v !== undefined));
     if (!Object.keys(changes).length) throw badRequest('Nothing to change');
+    const nextMonth = addMonths(`${todayIndia().slice(0, 7)}-01`, 1).slice(0, 7);
+    if (changes.first_bill_month && changes.first_bill_month > nextMonth) {
+      const message = 'Choose this month, next month or an earlier one';
+      throw badRequest(message, { fields: [{ field: 'body.first_bill_month', message }] });
+    }
     try {
       const p = await withTransaction(pool, async (c) => {
         const before = await loadProperty(c, req.user, req.params.id);
@@ -114,6 +136,10 @@ export function propertyRoutes({ pool }) {
       res.json(publicProperty(p));
     } catch (err) {
       if (err.code === '23505') throw nameTaken();
+      if (err.constraint === 'properties_cycle_locked') {
+        const message = 'The billing cycle can’t change after the first bill';
+        throw conflict(message, { fields: [{ field: 'body.billing_cycle', message }] });
+      }
       throw err;
     }
   });

@@ -83,6 +83,16 @@ async function noA11yProblems(page, where) {
   assert.deepEqual(bad, [], `${where}: accessibility problems`);
 }
 
+/** Full-page screenshot once any toast has gone (so it doesn't cover the content). */
+async function shot(page, name) {
+  await page
+    .locator('.toast')
+    .first()
+    .waitFor({ state: 'detached', timeout: 10_000 })
+    .catch(() => {});
+  await page.screenshot({ path: path.join(SHOTS, name), fullPage: true });
+}
+
 const heading = (page, name) => page.getByRole('heading', { level: 1, name, exact: true });
 const menu = (page) => page.getByRole('navigation', { name: 'Main menu' }).filter({ visible: true });
 
@@ -795,7 +805,7 @@ test('money: opening dues, collect by UPI, receipt, WhatsApp link, reverse, depo
 
   // The bed map shows the dues corner again.
   await menu(page).getByRole('link', { name: 'Beds' }).click();
-  await page.getByRole('button', { name: 'Bed 101-1, Occupied, Priya Nair, has dues' }).waitFor();
+  await page.getByRole('button', { name: 'Bed 101-1, Occupied, Priya Nair, overdue dues' }).waitFor();
 
   // Deposit: collected from the tenant's page, on the register.
   await page.goto(`${base}/tenants/${priya.id}`);
@@ -879,5 +889,174 @@ test('money: opening dues, collect by UPI, receipt, WhatsApp link, reverse, depo
   for (const p of [problems, visitor.problems, staff.problems, lap.problems])
     assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), visitor.context.close(), staff.context.close(), lap.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('billing: meter readings, preview, make bills, bill page, WhatsApp link, late fees, change rent', async () => {
+  const { context, page, problems } = await open(PHONE);
+  const sent = [];
+  await context.route('https://wa.me/**', (route) => {
+    sent.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<title>WhatsApp</title>' });
+  });
+  await signUp(page, { name: 'Meena Shah', pg: 'Om Sai PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](`${base}/api/properties/${pid}${p}`, { data });
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const ym = (n) => {
+    const d = new Date(Date.now() + 330 * 60_000);
+    const i = d.getUTCFullYear() * 12 + d.getUTCMonth() + n;
+    return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+  };
+  const [prev, now] = [ym(-1), ym(0)];
+  const r = await page.request.patch(`${base}/api/properties/${pid}`, {
+    data: { first_bill_month: prev, upi_id: 'omsaipg@okhdfc' },
+  });
+  assert.ok(r.ok());
+  const floor = await api('post', '/floors', { name: 'Ground' });
+  const meter = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['101'],
+    sharing: 2,
+    ac: true,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 800000,
+    elec_mode: 'meter',
+  });
+  const fixed = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['102'],
+    sharing: 2,
+    ac: false,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 650000,
+    elec_mode: 'fixed',
+    elec_fixed_per_bed: 50000,
+  });
+  const add = (name, mobile, bed, extra = {}) =>
+    api('post', '/tenants', { name, mobile, move_in: `${prev}-01`, bed_id: bed, ...extra });
+  const priya = await add('Priya Nair', '9845011111', meter.rooms[0].beds[0].id, { food_charge: 300000 });
+  await add('Anjali Rao', '9845033333', meter.rooms[0].beds[1].id);
+  await add('Sneha Iyer', '9845044444', fixed.rooms[0].beds[0].id, { monthly_discount: 50000 });
+  // Last month's bills are already made (and now overdue).
+  await api('post', `/billing/${prev}/generate`, {});
+
+  // This month: Billing asks for last month's meter reading first.
+  await menu(page).getByRole('link', { name: 'More' }).click();
+  await page.getByRole('link', { name: 'Billing' }).click();
+  await heading(page, 'Monthly billing').waitFor();
+  await page.getByRole('heading', { name: /1\. Meter readings/ }).waitFor();
+  await page.getByRole('button', { name: /Preview .* bills/ }).click();
+  await page.getByText(/Enter .* meter readings first for room 101/).waitFor();
+  await page.getByRole('button', { name: 'OK' }).click();
+  const form = page.getByRole('form', { name: 'Room 101 meter' });
+  await form.getByLabel('Opening').fill('1200');
+  await form.getByLabel('Closing').fill('1100');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Can’t be less than the opening reading').waitFor();
+  await form.getByLabel('Closing').fill('1350');
+  await page.getByText('150 units × ₹10 = ₹1,500').waitFor();
+  await noA11yProblems(page, 'billing meter entry');
+  await shot(page, 'phone-billing-meter.png');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('1200 → 1350 = 150 units · ₹1,500').waitFor();
+
+  // Preview: nothing saved yet; then make the bills.
+  await page.getByRole('button', { name: /Preview .* bills/ }).click();
+  await page.getByText('3 bills, ₹27,000 in all').waitFor();
+  const row = page.locator('.preview-list li', { hasText: 'Priya Nair' });
+  await row.locator('summary').click(); // open her lines
+  await row.getByText(/Electricity, room 101: 150 units × ₹10, \d+ of \d+ bed-days/).waitFor();
+  await noSidewaysScroll(page, 'billing preview');
+  await noA11yProblems(page, 'billing preview');
+  await shot(page, 'phone-billing-preview.png');
+  await page.getByRole('button', { name: 'Make 3 bills' }).click();
+  await page.getByText(/3 bills made for/).waitFor();
+  await page.getByRole('heading', { name: /Bills of/ }).waitFor();
+  await page.getByText('Room 101').first().waitFor();
+  assert.equal((await page.getByText('Billed', { exact: true }).count()) >= 1, true, 'reading locked');
+  await noSidewaysScroll(page, 'billing month');
+  await noA11yProblems(page, 'billing month');
+  await shot(page, 'phone-billing.png');
+
+  // The bill page: lines, UPI, print, WhatsApp with a private link.
+  await page.getByRole('link', { name: /Priya Nair/ }).click();
+  await heading(page, /^Bill OSP\/INV\//).waitFor();
+  const article = page.getByRole('article', { name: /^Bill OSP\/INV\// });
+  await article.getByText('Food').waitFor();
+  await article.getByText('Pay by UPI to').waitFor();
+  await noSidewaysScroll(page, 'bill');
+  await noA11yProblems(page, 'bill');
+  await shot(page, 'phone-bill.png');
+  await page.emulateMedia({ media: 'print' });
+  await shot(page, 'phone-bill-print.png');
+  await page.emulateMedia({ media: 'screen' });
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Share on WhatsApp' }).click();
+  await (await popup).waitForLoadState();
+  await page.getByText('Shared link:').waitFor();
+  const msg = decodeURIComponent(new URL(sent[0]).searchParams.get('text'));
+  assert.match(msg, /bill OSP\/INV\/\d\d-\d\d\/\d{4} — Om Sai PG/);
+  assert.match(msg, /Pay by UPI to omsaipg@okhdfc/);
+  const link = msg.match(/https?:\/\/\S+\/r\/[A-Za-z0-9_-]{43}/)[0];
+  const visitor = await open(PHONE);
+  await visitor.page.goto(link);
+  await visitor.page.getByRole('article', { name: /^Bill OSP\/INV\// }).waitFor();
+  assert.equal(await visitor.page.getByText('9845011111').count(), 0, 'no phone number on the shared bill');
+  await noA11yProblems(visitor.page, 'shared bill');
+  await shot(visitor.page, 'phone-shared-bill.png');
+
+  // Last month: overdue → late fees, once.
+  await page.goto(`${base}/billing?m=${prev}`);
+  await heading(page, 'Monthly billing').waitFor();
+  await page.getByRole('button', { name: 'Check late fees' }).click();
+  await page.getByRole('button', { name: 'Add 3 late fees' }).click();
+  await page.getByText('3 late fees added.').waitFor();
+  await page.getByRole('button', { name: 'Check late fees' }).click();
+  await page.getByText('No bill of this month is overdue without a late fee.').waitFor(); // once per bill
+  await noA11yProblems(page, 'billing late fees');
+
+  // Tenant page: bills with status, and Change rent from a month not yet billed.
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await page.getByRole('heading', { name: 'Bills' }).waitFor();
+  await page.getByRole('button', { name: 'Change rent' }).click();
+  await page.getByLabel('From month').fill(now);
+  await page.getByLabel('New rent a month').fill('8500');
+  await page.getByRole('button', { name: 'Save new rent' }).click();
+  await page.getByText(/is already billed/).waitFor();
+  await page.getByLabel('From month').fill(ym(1));
+  await page.getByRole('button', { name: 'Save new rent' }).click();
+  await page.getByText(/₹8,500 a month from/).waitFor();
+  await noSidewaysScroll(page, 'tenant bills');
+  await noA11yProblems(page, 'tenant bills');
+  await shot(page, 'phone-tenant-bills.png');
+
+  // PG settings: billing rules; the bill period is locked now.
+  await page.goto(`${base}/settings/pgs/${pid}`);
+  await page.getByText('Monthly bills').waitFor();
+  await page.getByText('From move-in date', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText(/billing cycle can’t change/i).waitFor();
+  await noA11yProblems(page, 'pg billing settings');
+  await shot(page, 'phone-pg-billing-settings.png');
+
+  // Laptop.
+  const lap = await open(LAPTOP);
+  await signIn(lap.page, me.user.mobile.replace(/^\+91/, ''));
+  await heading(lap.page, 'Om Sai PG').waitFor();
+  await lap.page.goto(`${base}/billing`);
+  await lap.page.getByRole('heading', { name: /Bills of/ }).waitFor();
+  await lap.page.getByText('Priya Nair').waitFor();
+  await noA11yProblems(lap.page, 'laptop billing');
+  await shot(lap.page, 'laptop-billing.png');
+
+  for (const p of [problems, visitor.problems, lap.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), visitor.context.close(), lap.context.close()]);
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });
