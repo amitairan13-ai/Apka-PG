@@ -5,7 +5,10 @@ Clickable design: [`docs/prototype.html`](docs/prototype.html). Stack and rules:
 
 ## Status
 
-**Milestone 0 — skeleton.** Server, database migrations, web app shell, tests and CI. No PG features yet.
+- **Milestone 0 — skeleton:** server, migrations, web app shell, tests, CI.
+- **Milestone 1 — accounts:** owner sign-up, sign-in, sign out (here / everywhere), change password,
+  several PGs per owner, staff logins (manager / caretaker) with PG access, roles checked on the server,
+  activity log of sign-ins and changes.
 
 ## Run it on your computer
 

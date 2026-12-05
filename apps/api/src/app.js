@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import { AppError } from './http/errors.js';
+import { crossSiteGuard, loadUser } from './auth/middleware.js';
+import { authRoutes } from './routes/auth.js';
+import { propertyRoutes } from './routes/properties.js';
+import { staffRoutes } from './routes/staff.js';
 
 export const VERSION = '0.1.0';
 const DEFAULT_WEB_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
@@ -68,6 +72,12 @@ export function createApp({ pool, config, logger }) {
     }
     res.status(db === 'ok' ? 200 : 503).json({ ok: db === 'ok', db, version: VERSION });
   });
+
+  api.use(crossSiteGuard);
+  api.use(loadUser(pool));
+  api.use('/auth', authRoutes({ pool, config }));
+  api.use('/properties', propertyRoutes({ pool, config }));
+  api.use('/staff', staffRoutes({ pool, config }));
 
   api.use((req, _res, next) =>
     next(new AppError(404, 'NOT_FOUND', `No such API route: ${req.method} ${req.path}`)),

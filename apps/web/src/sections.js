@@ -125,14 +125,27 @@ export const SECTIONS = [
     title: 'PG, staff & settings',
     icon: 'settings',
     group: 'Manage',
-    milestone: 1,
-    blurb: 'Your PGs, staff logins and what each role is allowed to do.',
-    points: ['More than one PG under one login', 'Owner, manager and caretaker roles'],
+    permission: 'staff.view', // owner only
+    ready: true,
   },
 ];
 
 export const MORE = { path: '/more', label: 'More', icon: 'more' };
 export const GROUPS = ['Daily', 'Money', 'Manage'];
 
-export const findSection = (path) =>
-  path === MORE.path ? MORE : SECTIONS.find((s) => s.path === path) || null;
+/** Screens that aren't in the menu, for page titles. */
+const EXTRA = [
+  { path: '/account', label: 'Your account' },
+  { path: '/settings/pgs/new', label: 'Add a PG', parent: '/settings' },
+  { path: /^\/settings\/pgs\/[^/]+$/, label: 'Edit PG', parent: '/settings' },
+  { path: '/settings/staff/new', label: 'Add staff', parent: '/settings' },
+  { path: /^\/settings\/staff\/[^/]+$/, label: 'Staff member', parent: '/settings' },
+];
+
+export function findSection(path) {
+  if (path === MORE.path) return MORE;
+  const s = SECTIONS.find((x) => x.path === path);
+  if (s) return s;
+  const e = EXTRA.find((x) => (typeof x.path === 'string' ? x.path === path : x.path.test(path)));
+  return e ? { ...e, extra: true } : null;
+}

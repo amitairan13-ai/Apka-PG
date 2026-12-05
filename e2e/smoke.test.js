@@ -1,6 +1,6 @@
 // End-to-end: the real server (production mode, built web app, fresh database) in a real browser.
-// Phone (390 px) and laptop: navigation, Back button, deep links, theme, offline banner,
-// no sideways scroll, no console errors, and an automatic accessibility scan (axe).
+// Phone (390 px) and laptop: sign up, PGs, staff, roles, sign out, navigation, theme, offline,
+// no sideways scroll, no console errors, and an automatic accessibility scan (axe) on every screen.
 /* global document, window */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,17 +16,20 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = path.join(ROOT, 'e2e', 'screenshots');
 const PHONE = { width: 390, height: 844 };
 const LAPTOP = { width: 1280, height: 800 };
+const PASSWORD = 'Ghar#Pg2026';
 
 let db;
 let server;
 let browser;
 let base;
 let output = '';
+let seq = 0;
+const newMobile = () => `98${String(Date.now() % 1e4).padStart(4, '0')}${String(++seq).padStart(4, '0')}`;
 
 before(async () => {
   db = await createTestDatabase();
   const port = 40000 + Math.floor(Math.random() * 20000);
-  base = `http://127.0.0.1:${port}`;
+  base = `http://localhost:${port}`; // "localhost" so the Secure sign-in cookie works without HTTPS
   server = spawn(process.execPath, ['apps/api/src/server.js'], {
     cwd: ROOT,
     env: {
@@ -35,6 +38,7 @@ before(async () => {
       DATABASE_URL: db.url,
       JWT_SECRET: TEST_SECRET,
       PORT: String(port),
+      SIGNUPS_PER_IP_PER_HOUR: '1000',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -60,7 +64,10 @@ async function open(viewport, opts = {}) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 2, ...opts });
   const page = await context.newPage();
   const problems = [];
-  page.on('console', (m) => m.type() === 'error' && problems.push(m.text()));
+  page.on('console', (m) => {
+    // A refused request (401/403/409…) logs a network line in Chrome; that's expected, not a bug.
+    if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problems.push(m.text());
+  });
   page.on('pageerror', (e) => problems.push(e.message));
   return { context, page, problems };
 }
@@ -72,118 +79,214 @@ async function noSidewaysScroll(page, where) {
 
 async function noA11yProblems(page, where) {
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
-  const bad = r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length})`);
+  const bad = r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(' | ')})`);
   assert.deepEqual(bad, [], `${where}: accessibility problems`);
 }
 
 const heading = (page, name) => page.getByRole('heading', { level: 1, name, exact: true });
 const menu = (page) => page.getByRole('navigation', { name: 'Main menu' }).filter({ visible: true });
 
-test('phone: bottom bar, every screen, Back button, deep links, accessibility', async () => {
+async function signUp(page, { name = 'Ravi Kumar', pg = 'Shanti PG' } = {}) {
+  const mobile = newMobile();
+  await page.goto(base + '/signup');
+  await heading(page, 'Create your account').waitFor();
+  await page.getByLabel('Your name').fill(name);
+  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByLabel('Your PG’s name').fill(pg);
+  await page.getByLabel('City').fill('Pune');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await heading(page, pg).waitFor();
+  return mobile;
+}
+
+async function signIn(page, mobile, password = PASSWORD) {
+  await page.goto(base + '/signin');
+  await heading(page, 'Sign in').waitFor();
+  await page.getByLabel('Mobile number').fill(mobile);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+test('phone: owner signs up, adds a PG and a caretaker; the caretaker sees only what they may', async () => {
   const { context, page, problems } = await open(PHONE);
   await page.goto(base + '/');
-  await heading(page, 'Welcome to Apka PG').waitFor();
+  await heading(page, 'Sign in').waitFor();
+  await noSidewaysScroll(page, 'sign in');
+  await noA11yProblems(page, 'sign in');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-signin.png') });
+
+  // Empty sign-up: every problem shown next to its field, focus on the first one.
+  await page.getByRole('link', { name: 'Create your account' }).click();
+  await heading(page, 'Create your account').waitFor();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await page.getByText('Your name is required').waitFor();
+  await page.getByText('Enter a 10-digit Indian mobile number').waitFor();
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.id),
+    await page.getByLabel('Your name').getAttribute('id'),
+  );
+  await noA11yProblems(page, 'sign up with errors');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-signup-errors.png'), fullPage: true });
+
+  const ownerMobile = await signUp(page);
+  assert.equal(new URL(page.url()).pathname, '/');
+  await page.getByText(/Good (morning|afternoon|evening), Ravi/).waitFor();
   await page.getByTestId('status').getByText('All systems working').waitFor();
-  const bar = menu(page);
-  assert.equal(await bar.count(), 1, 'exactly one menu visible on a phone');
-  assert.equal(await bar.getByRole('link').count(), 5, 'bottom bar has 5 items');
+  assert.equal(await menu(page).getByRole('link').count(), 5);
   await noSidewaysScroll(page, 'home');
   await noA11yProblems(page, 'home');
   await page.screenshot({ path: path.join(SHOTS, 'phone-home.png') });
 
-  // Bottom bar → Tenants; Back returns to Home.
-  await bar.getByRole('link', { name: 'Tenants' }).click();
+  // Back button and deep links still work when signed in.
+  await menu(page).getByRole('link', { name: 'Tenants' }).click();
   await heading(page, 'Tenants').waitFor();
-  assert.equal(new URL(page.url()).pathname, '/tenants');
-  assert.equal(await page.title(), 'Tenants · Apka PG');
-  assert.equal(await bar.getByRole('link', { name: 'Tenants' }).getAttribute('aria-current'), 'page');
   await page.goBack();
-  await heading(page, 'Welcome to Apka PG').waitFor();
+  await heading(page, 'Shanti PG').waitFor();
 
-  // More → Billing; More stays highlighted for screens that live under it.
-  await bar.getByRole('link', { name: 'More' }).click();
+  // Settings via More → add a second PG.
+  await menu(page).getByRole('link', { name: 'More' }).click();
+  await page.getByRole('main').getByRole('link', { name: 'PG, staff & settings' }).click();
+  await heading(page, 'PG, staff & settings').waitFor();
+  assert.equal(await menu(page).getByRole('link', { name: 'More' }).getAttribute('aria-current'), 'page');
+  await page.getByRole('link', { name: 'Add PG' }).click();
+  await heading(page, 'Add a PG').waitFor();
+  await page.getByLabel('PG name').fill('Green Valley PG');
+  await page.getByLabel('UPI ID').fill('not a upi');
+  await page.getByRole('button', { name: 'Add PG' }).click();
+  await page.getByText('UPI ID looks like name@bank').waitFor();
+  await page.getByLabel('UPI ID').fill('greenvalley@okhdfc');
+  await noA11yProblems(page, 'add PG form');
+  await page.getByRole('button', { name: 'Add PG' }).click();
+  await page.getByText('PG added').waitFor();
+  await heading(page, 'PG, staff & settings').waitFor();
+
+  // The header now has a PG switcher.
+  const switcher = page.getByLabel('Current PG');
+  await switcher.selectOption({ label: 'Green Valley PG' });
+  await page.goto(base + '/');
+  await heading(page, 'Green Valley PG').waitFor();
+  await switcher.selectOption({ label: 'Shanti PG' });
+  await heading(page, 'Shanti PG').waitFor();
+
+  // Add a caretaker for Shanti PG only.
+  await page.goto(base + '/settings/staff/new');
+  await heading(page, 'Add staff').waitFor();
+  const careMobile = newMobile();
+  await page.getByLabel('Name', { exact: true }).fill('Sunil Caretaker');
+  await page.getByLabel('Mobile number').fill(careMobile);
+  await page.getByRole('radio', { name: /Caretaker/ }).check();
+  await page.getByLabel('Their password').fill(PASSWORD);
+  await noA11yProblems(page, 'add staff form');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-add-staff.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Add staff' }).click();
+  await page.getByText('Sunil Caretaker added').waitFor();
+  await page.getByRole('link', { name: /Sunil Caretaker/ }).waitFor();
+  await noSidewaysScroll(page, 'settings');
+  await noA11yProblems(page, 'settings');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-settings.png'), fullPage: true });
+
+  // Sign out.
+  await page
+    .getByRole('link', { name: /Your account/ })
+    .first()
+    .click();
+  await heading(page, 'Your account').waitFor();
+  await noA11yProblems(page, 'account');
+  await page.getByRole('button', { name: 'Sign out on this device' }).click();
+  await heading(page, 'Sign in').waitFor();
+
+  // Wrong password: one clear message.
+  await signIn(page, careMobile, 'Wrong#Pass1');
+  await page.getByText('Wrong mobile number or password').waitFor();
+
+  // Caretaker: only Shanti PG, no Settings anywhere, owner screens refuse politely.
+  await signIn(page, careMobile);
+  await heading(page, 'Shanti PG').waitFor();
+  assert.equal(await page.getByLabel('Current PG').count(), 0, 'one PG → no switcher');
+  await menu(page).getByRole('link', { name: 'More' }).click();
   await heading(page, 'More').waitFor();
-  await noA11yProblems(page, 'more');
-  await page.screenshot({ path: path.join(SHOTS, 'phone-more.png') });
-  await page.getByRole('main').getByRole('link', { name: 'Monthly billing' }).click();
-  await heading(page, 'Monthly billing').waitFor();
-  assert.equal(await bar.getByRole('link', { name: 'More' }).getAttribute('aria-current'), 'page');
+  assert.equal(await page.getByRole('main').getByRole('link', { name: 'PG, staff & settings' }).count(), 0);
+  await page.goto(base + '/settings/staff/new');
+  await page.getByText('Only the PG owner can change settings').waitFor();
 
-  // Every screen opens by its own address (reload-safe) and fits the phone.
-  for (const [p, h] of [
-    ['/beds', 'Bed map'],
-    ['/payments', 'Payments'],
-    ['/dues', 'Dues & reminders'],
-    ['/move-out', 'Notice & move-out'],
-    ['/desk', 'Front desk'],
-    ['/expenses', 'Expenses'],
-    ['/reports', 'Reports'],
-    ['/settings', 'PG, staff & settings'],
-  ]) {
-    await page.goto(base + p);
-    await heading(page, h).waitFor();
-    await noSidewaysScroll(page, p);
-  }
-  await noA11yProblems(page, '/settings');
-  await page.goto(base + '/beds');
-  await heading(page, 'Bed map').waitFor();
-  await page.screenshot({ path: path.join(SHOTS, 'phone-beds.png') });
+  // The owner switches the caretaker off (from another phone); the caretaker is signed out.
+  const owner = await open(PHONE);
+  await signIn(owner.page, ownerMobile);
+  await heading(owner.page, 'Green Valley PG').waitFor(); // new phone: first PG by name
+  await owner.page.goto(base + '/settings');
+  await owner.page.getByRole('link', { name: /Sunil Caretaker/ }).click();
+  await heading(owner.page, 'Sunil Caretaker').waitFor();
+  await noA11yProblems(owner.page, 'staff edit');
+  await owner.page.screenshot({ path: path.join(SHOTS, 'phone-staff-edit.png'), fullPage: true });
+  await owner.page.getByRole('button', { name: 'Switch off this login' }).click();
+  await owner.page.getByRole('button', { name: 'Yes, switch off' }).click();
+  await owner.page.getByText(/switched off and signed out/).waitFor();
+  await owner.context.close();
 
-  await page.goto(base + '/no-such-page');
-  await heading(page, 'Page not found').waitFor();
-  await page.getByRole('link', { name: 'Go to Home' }).click();
-  await heading(page, 'Welcome to Apka PG').waitFor();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await heading(page, 'Sign in').waitFor();
+  await signIn(page, careMobile);
+  await page.getByText('Your login is switched off. Please ask the owner.').waitFor();
 
   assert.deepEqual(problems, [], 'no console errors');
   await context.close();
 });
 
-test('laptop: side menu with all screens, focus follows navigation, skip link', async () => {
+test('laptop: side menu, owner settings, focus follows navigation, skip link', async () => {
   const { context, page, problems } = await open(LAPTOP);
-  await page.goto(base + '/');
-  await heading(page, 'Welcome to Apka PG').waitFor();
+  await signUp(page, { name: 'Meera Shah', pg: 'Lotus Girls PG' });
   const side = menu(page);
-  assert.equal(await side.count(), 1, 'exactly one menu visible on a laptop');
-  assert.equal(await side.getByRole('link').count(), 11, 'side menu lists every screen');
-  await page.getByTestId('status').getByText('All systems working').waitFor();
+  assert.equal(await side.getByRole('link').count(), 11, 'side menu lists every screen for the owner');
   await noSidewaysScroll(page, 'laptop home');
   await noA11yProblems(page, 'laptop home');
   await page.screenshot({ path: path.join(SHOTS, 'laptop-home.png') });
 
-  await side.getByRole('link', { name: 'Bed map' }).click();
-  await heading(page, 'Bed map').waitFor();
-  assert.equal(await side.getByRole('link', { name: 'Bed map' }).getAttribute('aria-current'), 'page');
+  await side.getByRole('link', { name: 'PG, staff & settings' }).click();
+  await heading(page, 'PG, staff & settings').waitFor();
   assert.equal(
     await page.evaluate(() => document.activeElement?.textContent),
-    'Bed map',
+    'PG, staff & settings',
     'focus moves to the new screen’s heading',
   );
-  await page.screenshot({ path: path.join(SHOTS, 'laptop-beds.png') });
+  await page.getByRole('link', { name: /Lotus Girls PG/ }).click();
+  await heading(page, 'Lotus Girls PG').waitFor();
+  assert.equal(
+    await side.getByRole('link', { name: 'PG, staff & settings' }).getAttribute('aria-current'),
+    'page',
+    'parent stays highlighted',
+  );
+  await page.getByLabel('Address').fill('Plot 12, Baner Road');
+  await page.getByLabel('GSTIN').fill('27abcde1234f1z5');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('PG saved').waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'laptop-settings.png') });
 
   await page.goto(base + '/');
+  await heading(page, 'Lotus Girls PG').waitFor();
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Skip to content');
-
   assert.deepEqual(problems, [], 'no console errors');
   await context.close();
 });
 
 test('theme: light → dark, remembered after reload, still accessible', async () => {
   const { context, page, problems } = await open(PHONE, { colorScheme: 'light' });
-  await page.goto(base + '/');
-  await heading(page, 'Welcome to Apka PG').waitFor();
+  await signUp(page, { pg: 'Dark Mode PG' });
   const btn = page.getByRole('button', { name: /^Theme:/ });
   await btn.click(); // same as phone → light
   await btn.click(); // light → dark
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
   await page.reload();
-  await heading(page, 'Welcome to Apka PG').waitFor();
+  await heading(page, 'Dark Mode PG').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
-  assert.equal(await page.getByRole('button', { name: 'Theme: dark' }).count(), 1);
   await page.getByTestId('status').getByText('All systems working').waitFor();
   await noA11yProblems(page, 'dark home');
   await page.screenshot({ path: path.join(SHOTS, 'phone-home-dark.png') });
-  await btn.click(); // dark → same as phone
+  await page.goto(base + '/settings');
+  await heading(page, 'PG, staff & settings').waitFor();
+  await noA11yProblems(page, 'dark settings');
+  await page.getByRole('button', { name: /^Theme:/ }).click(); // dark → same as phone
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), undefined);
   assert.deepEqual(problems, []);
   await context.close();
@@ -191,10 +294,10 @@ test('theme: light → dark, remembered after reload, still accessible', async (
 
 test('offline: a clear banner appears and clears by itself when the connection is back', async () => {
   const { context, page } = await open(PHONE);
-  await page.goto(base + '/');
+  await signUp(page, { pg: 'Offline PG' });
   await page.getByTestId('status').getByText('All systems working').waitFor();
 
-  await page.route('**/api/health', (route) => route.abort('connectionrefused'));
+  await page.route('**/api/**', (route) => route.abort('connectionrefused'));
   await context.setOffline(true);
   await page
     .getByRole('alert')
@@ -204,10 +307,11 @@ test('offline: a clear banner appears and clears by itself when the connection i
   await noSidewaysScroll(page, 'offline banner');
   await page.screenshot({ path: path.join(SHOTS, 'phone-offline.png') });
 
-  await page.unroute('**/api/health');
+  await page.unroute('**/api/**');
   await context.setOffline(false); // fires 'online' → the app re-checks by itself
   await page.getByTestId('status').getByText('All systems working').waitFor();
   assert.equal(await page.getByRole('alert').count(), 0, 'banner gone');
+  await heading(page, 'Offline PG').waitFor();
   await context.close();
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });

@@ -20,6 +20,10 @@ const schema = z
       .string({ error: 'JWT_SECRET is required (at least 32 random characters)' })
       .min(32, 'JWT_SECRET must be at least 32 characters'),
     WEB_DIST: z.string().optional(),
+    // Send the sign-in cookie only over HTTPS. On by default in production.
+    COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+    // New owner sign-ups allowed per internet address per hour (stops spam accounts).
+    SIGNUPS_PER_IP_PER_HOUR: z.coerce.number().int().min(1).max(100000).default(10),
   })
   .superRefine((c, ctx) => {
     if (c.NODE_ENV === 'production' && /change-me/i.test(c.JWT_SECRET)) {
@@ -50,5 +54,7 @@ export function loadConfig(env = process.env) {
     databasePoolMax: c.DATABASE_POOL_MAX,
     jwtSecret: c.JWT_SECRET,
     webDist: c.WEB_DIST,
+    signupsPerIpPerHour: c.SIGNUPS_PER_IP_PER_HOUR,
+    cookieSecure: c.COOKIE_SECURE ? c.COOKIE_SECURE === 'true' : c.NODE_ENV === 'production',
   });
 }

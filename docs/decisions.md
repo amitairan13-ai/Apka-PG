@@ -21,3 +21,14 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
 - Money-changing work runs in `withTransaction()` (SERIALIZABLE, automatic retry on conflicts).
 - Ledger, audit log and issued invoices are append-only (`forbid_change()` trigger in the database).
 - Migrations are never edited after they run; the server refuses to start if one was changed.
+
+## 2026-12-05 — Milestone 1: sign-in
+
+| Topic           | Decision                                                                               | Why                                                         |
+| --------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Sessions        | Server-side sessions in an http-only cookie (not JWT)                                  | Can be ended at once: switch off staff, sign out everywhere |
+| Passwords       | scrypt (built into Node), min 8 characters, common ones refused                        | No native add-on to break installs                          |
+| Guessing        | 5 wrong passwords → that mobile waits 15 min; 30/IP; sign-ups limited per IP           | Counts stored in the database, survive restarts             |
+| Forgot password | Staff: owner resets. Owner: via support until OTP (P1)                                 | OTP needs a paid SMS/WhatsApp provider                      |
+| Isolation       | Every query scoped to the account; staff ↔ PG links enforced by composite foreign keys | Another owner's data is unreachable, even by a buggy query  |
+| Roles           | One permission list (`apps/api/src/auth/permissions.js`), tested route × role          | Later milestones add their actions there                    |

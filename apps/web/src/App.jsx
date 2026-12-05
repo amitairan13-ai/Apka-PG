@@ -1,10 +1,16 @@
-// App frame: header, side menu (laptop) or bottom bar (phone), offline banner, and the screens.
+// App frame. Signed out → sign in / sign up. Signed in → header with PG switcher and account,
+// side menu (laptop) or bottom bar (phone), and the screens.
 import { useEffect, useRef } from 'preact/hooks';
 import { Icon, Logo } from './icons.jsx';
-import { Link, useRoute } from './router.jsx';
+import { Link, navigate, useRoute } from './router.jsx';
 import { findSection, GROUPS, MORE, SECTIONS } from './sections.js';
+import { can, currentProperty, refresh, selectProperty, useSession } from './session.js';
 import { useTheme } from './theme.js';
+import { Toasts } from './toast.jsx';
 import { describe, useHealth } from './useHealth.js';
+import { Account } from './screens/account.jsx';
+import { SignIn, SignUp } from './screens/auth.jsx';
+import { PgForm, SettingsHome, StaffForm } from './screens/settings.jsx';
 
 const THEME_LABEL = { system: 'Theme: same as phone', light: 'Theme: light', dark: 'Theme: dark' };
 const THEME_ICON = { system: 'auto', light: 'sun', dark: 'moon' };
@@ -56,41 +62,69 @@ function OfflineBanner({ health, onRetry }) {
   );
 }
 
-function Home({ health, onRetry }) {
-  const steps = SECTIONS.filter((s) => ['/settings', '/beds', '/tenants', '/payments'].includes(s.path)).sort(
-    (a, b) => a.milestone - b.milestone,
-  );
-  const stepText = {
-    '/settings': ['Add your PG', 'Name, address, UPI ID and billing day'],
-    '/beds': ['Add rooms and beds', 'Floors, rooms and sharing'],
-    '/tenants': ['Add your tenants', 'Or import them from Excel'],
-    '/payments': ['Collect your first rent', 'Cash, UPI, bank, card or cheque'],
-  };
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+}
+
+function Home({ health, onRetry, s }) {
+  const firstName = s.profile.user.name.split(' ')[0];
+  const owner = can(s, 'staff.manage');
+  const steps = [
+    { done: true, title: 'Add your PG', text: 'Name, address and UPI ID', href: owner ? '/settings' : null },
+    owner && {
+      title: 'Add your staff',
+      text: 'Manager or caretaker, on their own phone',
+      href: '/settings/staff/new',
+      ready: true,
+    },
+    { title: 'Add rooms and beds', text: 'Floors, rooms and sharing', href: '/beds' },
+    { title: 'Add your tenants', text: 'Or import them from Excel', href: '/tenants' },
+    { title: 'Collect your first rent', text: 'Cash, UPI, bank, card or cheque', href: '/payments' },
+  ].filter(Boolean);
   return (
     <>
-      <p class="eyebrow">{greeting()}</p>
+      <p class="eyebrow">
+        {greeting()}, {firstName}
+      </p>
       <h1 class="page-title" tabIndex={-1}>
-        Welcome to Apka PG
+        {currentProperty(s)?.name || 'Welcome to Apka PG'}
       </h1>
       <p class="lead">Rent, beds, tenants and deposits for your PG — in one place, on your phone.</p>
       <StatusLine health={health} onRetry={onRetry} />
 
       <h2>Get started</h2>
       <ol class="steps">
-        {steps.map((s, i) => (
-          <li key={s.path}>
-            <Link href={s.path} class="step">
-              <span class="step-no" aria-hidden="true">
-                {i + 1}
+        {steps.map((st, i) => {
+          const inner = (
+            <>
+              <span class={`step-no${st.done ? ' done' : ''}`} aria-hidden="true">
+                {st.done ? <Icon name="check" size={18} /> : i + 1}
               </span>
               <span class="step-body">
-                <b>{stepText[s.path][0]}</b>
-                <span class="mut">{stepText[s.path][1]}</span>
-                <span class="tag">Coming soon</span>
+                <b>{st.title}</b>
+                <span class="mut">{st.text}</span>
+                {st.done ? (
+                  <span class="tag tag-ok">Done</span>
+                ) : st.ready ? null : (
+                  <span class="tag">Coming soon</span>
+                )}
               </span>
-            </Link>
-          </li>
-        ))}
+              {st.href && <Icon name="chevron" size={18} class="chev" />}
+            </>
+          );
+          return (
+            <li key={st.title}>
+              {st.href ? (
+                <Link href={st.href} class="step">
+                  {inner}
+                </Link>
+              ) : (
+                <div class="step">{inner}</div>
+              )}
+            </li>
+          );
+        })}
       </ol>
     </>
   );
@@ -122,8 +156,7 @@ function Placeholder({ section }) {
   );
 }
 
-function MorePage({ health }) {
-  const items = SECTIONS.filter((s) => !s.primary);
+function MorePage({ health, items }) {
   return (
     <>
       <h1 class="page-title" tabIndex={-1}>
@@ -139,6 +172,13 @@ function MorePage({ health }) {
             </Link>
           </li>
         ))}
+        <li>
+          <Link href="/account">
+            <Icon name="users" />
+            <span>Your account</span>
+            <Icon name="chevron" size={18} class="chev" />
+          </Link>
+        </li>
       </ul>
       <p class="mut small">Apka PG {health.version ? `v${health.version}` : ''}</p>
     </>
@@ -159,54 +199,134 @@ function NotFound() {
   );
 }
 
-function greeting() {
-  const h = new Date().getHours();
-  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+function PgSwitcher({ s }) {
+  const list = s.profile.properties;
+  if (list.length <= 1) return <span class="pg-name">{list[0]?.name || ''}</span>;
+  return (
+    <label class="pg-switch">
+      <span class="sr-only">Current PG</span>
+      <select value={s.propertyId} onChange={(e) => selectProperty(e.currentTarget.value)}>
+        {list.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
-export function App() {
-  const path = useRoute();
-  const [health, recheck] = useHealth();
-  const section = findSection(path);
+const initials = (name) =>
+  name
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+
+/** Moves to the top, sets the tab title and focuses the new screen's heading. */
+function useScreenChange(path, title) {
   const mainRef = useRef(null);
   const first = useRef(true);
-
-  // New screen: top of page, tab title, and move keyboard/screen-reader focus to the heading.
   useEffect(() => {
-    const name = section ? section.title || section.label : 'Page not found';
-    document.title = path === '/' ? 'Apka PG' : `${name} · Apka PG`;
+    document.title = title ? `${title} · Apka PG` : 'Apka PG';
     if (first.current) {
       first.current = false;
-      return;
+      return undefined;
     }
     window.scrollTo(0, 0);
-    mainRef.current?.querySelector('.page-title')?.focus({ preventScroll: true });
-  }, [path]);
+    const t = setTimeout(
+      () => mainRef.current?.querySelector('.page-title')?.focus({ preventScroll: true }),
+      0,
+    );
+    return () => clearTimeout(t);
+  }, [path, title]);
+  return mainRef;
+}
 
-  const isActive = (p) =>
-    p === path ||
-    (p === MORE.path && section && !section.primary && section.path !== '/' && section !== MORE);
+function Header({ children }) {
+  return (
+    <header class="top">
+      <div class="top-row">{children}</div>
+    </header>
+  );
+}
+
+function SignedOutApp({ path, health, recheck }) {
+  const signup = path === '/signup';
+  const mainRef = useScreenChange(path, signup ? 'Create account' : 'Sign in');
+  return (
+    <div class="app auth">
+      <a class="skip" href="#main">
+        Skip to content
+      </a>
+      <Header>
+        <span class="brand">
+          <Logo />
+          <span class="brand-name">Apka PG</span>
+        </span>
+        <ThemeButton />
+      </Header>
+      <OfflineBanner health={health} onRetry={recheck} />
+      <main id="main" ref={mainRef} class="auth-main">
+        {signup ? <SignUp /> : <SignIn />}
+      </main>
+      <Toasts />
+    </div>
+  );
+}
+
+function SignedInApp({ path, s, health, recheck }) {
+  const visible = SECTIONS.filter((x) => !x.permission || can(s, x.permission));
+  const section = findSection(path);
+  const title = path === '/' ? null : section ? section.title || section.label : 'Not found';
+  const mainRef = useScreenChange(path, title);
+
+  const moreItems = visible.filter((x) => !x.primary);
+  const isActive = (p) => {
+    if (p === path) return true;
+    if (p === MORE.path) {
+      if (!section || section === MORE || section.primary) return false;
+      return !!section.extra || moreItems.some((x) => x.path === section.path);
+    }
+    return false;
+  };
+  const sideActive = (p) => p === path || (section?.parent === p && p !== '/');
 
   let screen;
-  if (!section) screen = <NotFound />;
-  else if (section === MORE) screen = <MorePage health={health} />;
-  else if (section.path === '/') screen = <Home health={health} onRetry={recheck} />;
-  else screen = <Placeholder section={section} />;
+  const m = path.match(/^\/settings\/(pgs|staff)\/([^/]+)$/);
+  if (path === '/') screen = <Home health={health} onRetry={recheck} s={s} />;
+  else if (path === '/account') screen = <Account />;
+  else if (path === '/settings') screen = <SettingsHome />;
+  else if (m && m[1] === 'pgs') screen = <PgForm id={m[2] === 'new' ? null : m[2]} />;
+  else if (m && m[1] === 'staff') screen = <StaffForm id={m[2] === 'new' ? null : m[2]} />;
+  else if (section === MORE) screen = <MorePage health={health} items={moreItems} />;
+  else if (section && section.blurb) screen = <Placeholder section={section} />;
+  else screen = <NotFound />;
 
   return (
     <div class="app">
       <a class="skip" href="#main">
         Skip to content
       </a>
-      <header class="top">
-        <div class="top-row">
-          <Link href="/" class="brand" aria-label="Apka PG home">
-            <Logo />
-            <span class="brand-name">Apka PG</span>
-          </Link>
+      <Header>
+        <Link href="/" class="brand" aria-label="Apka PG home">
+          <Logo />
+          <span class="brand-name hide-phone">Apka PG</span>
+        </Link>
+        <PgSwitcher s={s} />
+        <div class="top-actions">
           <ThemeButton />
+          <Link
+            href="/account"
+            class="avatar"
+            aria-label={`Your account: ${s.profile.user.name}`}
+            aria-current={path === '/account' ? 'page' : undefined}
+          >
+            {initials(s.profile.user.name)}
+          </Link>
         </div>
-      </header>
+      </Header>
       <OfflineBanner health={health} onRetry={recheck} />
 
       <div class="frame">
@@ -214,12 +334,14 @@ export function App() {
           {GROUPS.map((g) => (
             <div class="side-group" key={g}>
               <p class="side-label">{g}</p>
-              {SECTIONS.filter((s) => s.group === g).map((s) => (
-                <Link key={s.path} href={s.path} aria-current={s.path === path ? 'page' : undefined}>
-                  <Icon name={s.icon} />
-                  <span>{s.title || s.label}</span>
-                </Link>
-              ))}
+              {visible
+                .filter((x) => x.group === g)
+                .map((x) => (
+                  <Link key={x.path} href={x.path} aria-current={sideActive(x.path) ? 'page' : undefined}>
+                    <Icon name={x.icon} />
+                    <span>{x.title || x.label}</span>
+                  </Link>
+                ))}
             </div>
           ))}
         </nav>
@@ -229,13 +351,59 @@ export function App() {
       </div>
 
       <nav class="bottom" aria-label="Main menu">
-        {[...SECTIONS.filter((s) => s.primary), MORE].map((s) => (
-          <Link key={s.path} href={s.path} aria-current={isActive(s.path) ? 'page' : undefined}>
-            <Icon name={s.icon} />
-            <span>{s.label}</span>
+        {[...visible.filter((x) => x.primary), MORE].map((x) => (
+          <Link key={x.path} href={x.path} aria-current={isActive(x.path) ? 'page' : undefined}>
+            <Icon name={x.icon} />
+            <span>{x.label}</span>
           </Link>
         ))}
       </nav>
+      <Toasts />
     </div>
   );
+}
+
+function Splash({ error, onRetry }) {
+  return (
+    <div class="splash" role="status">
+      <Logo size={56} />
+      {error ? (
+        <>
+          <p>{error}</p>
+          <button type="button" class="btn" onClick={onRetry}>
+            Try again
+          </button>
+        </>
+      ) : (
+        <p class="mut">Loading Apka PG…</p>
+      )}
+    </div>
+  );
+}
+
+export function App() {
+  const path = useRoute();
+  const s = useSession();
+  const [health, recheck] = useHealth();
+
+  useEffect(() => {
+    refresh();
+    // Opening the app again re-checks the sign-in (e.g. the owner switched this login off meanwhile).
+    const onVisible = () => document.visibilityState === 'visible' && refresh();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
+  // Coming back online after a failed start: try again by itself.
+  useEffect(() => {
+    if (s.status === 'error' && health.server) refresh();
+  }, [health.server, s.status]);
+  // Signed in on the sign-in page (or after signing up): go Home.
+  useEffect(() => {
+    if (s.status === 'in' && (path === '/signin' || path === '/signup')) navigate('/', { replace: true });
+  }, [s.status, path]);
+
+  if (s.status === 'loading') return <Splash />;
+  if (s.status === 'error') return <Splash error={s.error} onRetry={refresh} />;
+  if (s.status === 'out') return <SignedOutApp path={path} health={health} recheck={recheck} />;
+  return <SignedInApp path={path} s={s} health={health} recheck={recheck} />;
 }
