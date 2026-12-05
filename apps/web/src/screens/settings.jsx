@@ -11,7 +11,7 @@ import {
 } from '../forms.jsx';
 import { Icon } from '../icons.jsx';
 import { Link, navigate } from '../router.jsx';
-import { can, refresh, useSession } from '../session.js';
+import { can, currentProperty, refresh, useSession } from '../session.js';
 import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
 import { formatMobile } from './account.jsx';
@@ -21,11 +21,11 @@ const ROLE_INFO = {
   caretaker: ['Caretaker', 'Beds, tenants, collecting payments and the front desk'],
 };
 
-function OwnerOnly() {
+export function OwnerOnly({ title = 'Settings' }) {
   return (
     <>
       <h1 class="page-title" tabIndex={-1}>
-        Settings
+        {title}
       </h1>
       <p class="lead">
         Only the PG owner can change settings and staff. Ask the owner if something needs changing.
@@ -34,7 +34,7 @@ function OwnerOnly() {
   );
 }
 
-function Loading() {
+export function Loading() {
   return (
     <p class="mut" role="status">
       Loading…
@@ -42,7 +42,7 @@ function Loading() {
   );
 }
 
-function LoadError({ error, onRetry }) {
+export function LoadError({ error, onRetry }) {
   return (
     <div class="notice-bad" role="alert">
       <p>{error}</p>
@@ -96,6 +96,24 @@ function SettingsLists({ s }) {
               </Link>
             </li>
           ))}
+        </ul>
+      </section>
+
+      <section aria-labelledby="rooms-h">
+        <div class="section-head">
+          <h2 id="rooms-h">Rooms &amp; beds</h2>
+        </div>
+        <ul class="menu-list">
+          <li>
+            <Link href="/settings/rooms">
+              <Icon name="bed" />
+              <span class="two-line">
+                <b>Floors, rooms and beds</b>
+                <small class="mut">{currentProperty(s)?.name}. Switch PG at the top to set up another.</small>
+              </span>
+              <Icon name="chevron" size={18} class="chev" />
+            </Link>
+          </li>
         </ul>
       </section>
 
@@ -463,7 +481,7 @@ function StaffEditInner({ u, s, reload }) {
   );
 }
 
-function BackLink({ href }) {
+export function BackLink({ href }) {
   return (
     <Link href={href} class="back">
       <Icon name="chevron" size={18} class="flip" /> Back
@@ -471,7 +489,7 @@ function BackLink({ href }) {
   );
 }
 
-function NotFoundInline({ what, back }) {
+export function NotFoundInline({ what, back }) {
   return (
     <>
       <BackLink href={back} />

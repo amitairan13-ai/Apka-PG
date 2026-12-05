@@ -10,7 +10,11 @@ import { Toasts } from './toast.jsx';
 import { describe, useHealth } from './useHealth.js';
 import { Account } from './screens/account.jsx';
 import { SignIn, SignUp } from './screens/auth.jsx';
+import { BedMap, Kpis } from './screens/beds.jsx';
+import { RoomAdd, RoomEdit, RoomsSetup } from './screens/rooms.jsx';
 import { PgForm, SettingsHome, StaffForm } from './screens/settings.jsx';
+import { roomsPath } from './rooms.js';
+import { useLoad } from './useLoad.js';
 
 const THEME_LABEL = { system: 'Theme: same as phone', light: 'Theme: light', dark: 'Theme: dark' };
 const THEME_ICON = { system: 'auto', light: 'sun', dark: 'moon' };
@@ -68,8 +72,16 @@ function greeting() {
 }
 
 function Home({ health, onRetry, s }) {
+  const pg = currentProperty(s);
+  return <HomeInner key={pg?.id} health={health} onRetry={onRetry} s={s} pg={pg} />;
+}
+
+function HomeInner({ health, onRetry, s, pg }) {
   const firstName = s.profile.user.name.split(' ')[0];
   const owner = can(s, 'staff.manage');
+  const setup = useLoad(pg ? roomsPath(pg.id) : null);
+  const totals = setup.data?.totals;
+  const hasRooms = totals?.beds > 0;
   const steps = [
     { done: true, title: 'Add your PG', text: 'Name, address and UPI ID', href: owner ? '/settings' : null },
     owner && {
@@ -78,7 +90,17 @@ function Home({ health, onRetry, s }) {
       href: '/settings/staff/new',
       ready: true,
     },
-    { title: 'Add rooms and beds', text: 'Floors, rooms and sharing', href: '/beds' },
+    {
+      done: hasRooms,
+      title: 'Add rooms and beds',
+      text: hasRooms
+        ? `${totals.rooms} rooms, ${totals.beds} beds`
+        : owner
+          ? 'Floors, rooms and sharing'
+          : 'The owner adds these',
+      href: owner && !hasRooms ? '/settings/rooms' : '/beds',
+      ready: true,
+    },
     { title: 'Add your tenants', text: 'Or import them from Excel', href: '/tenants' },
     { title: 'Collect your first rent', text: 'Cash, UPI, bank, card or cheque', href: '/payments' },
   ].filter(Boolean);
@@ -88,10 +110,21 @@ function Home({ health, onRetry, s }) {
         {greeting()}, {firstName}
       </p>
       <h1 class="page-title" tabIndex={-1}>
-        {currentProperty(s)?.name || 'Welcome to Apka PG'}
+        {pg?.name || 'Welcome to Apka PG'}
       </h1>
       <p class="lead">Rent, beds, tenants and deposits for your PG — in one place, on your phone.</p>
       <StatusLine health={health} onRetry={onRetry} />
+      {hasRooms && (
+        <section aria-labelledby="today">
+          <div class="section-head">
+            <h2 id="today">Beds today</h2>
+            <Link href="/beds" class="btn btn-small btn-ghost">
+              Bed map
+            </Link>
+          </div>
+          <Kpis totals={totals} />
+        </section>
+      )}
 
       <h2>Get started</h2>
       <ol class="steps">
@@ -294,12 +327,16 @@ function SignedInApp({ path, s, health, recheck }) {
   const sideActive = (p) => p === path || (section?.parent === p && p !== '/');
 
   let screen;
-  const m = path.match(/^\/settings\/(pgs|staff)\/([^/]+)$/);
+  const m = path.match(/^\/settings\/(pgs|staff|rooms)\/([^/]+)$/);
   if (path === '/') screen = <Home health={health} onRetry={recheck} s={s} />;
   else if (path === '/account') screen = <Account />;
   else if (path === '/settings') screen = <SettingsHome />;
   else if (m && m[1] === 'pgs') screen = <PgForm id={m[2] === 'new' ? null : m[2]} />;
   else if (m && m[1] === 'staff') screen = <StaffForm id={m[2] === 'new' ? null : m[2]} />;
+  else if (path === '/beds') screen = <BedMap />;
+  else if (path === '/settings/rooms') screen = <RoomsSetup />;
+  else if (path === '/settings/rooms/new') screen = <RoomAdd />;
+  else if (m && m[1] === 'rooms') screen = <RoomEdit id={m[2]} />;
   else if (section === MORE) screen = <MorePage health={health} items={moreItems} />;
   else if (section && section.blurb) screen = <Placeholder section={section} />;
   else screen = <NotFound />;

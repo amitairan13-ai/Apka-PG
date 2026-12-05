@@ -81,3 +81,26 @@ export const anyPassword = z
 
 export const uuid = z.uuid();
 export const staffRole = z.enum(['manager', 'caretaker'], { error: 'Role must be manager or caretaker' });
+
+// ── Rooms and beds ────────────────────────────────────────────────────────
+/** "101", " g-2 " → "G-2". Up to 10 letters, digits, "-" or "/". */
+export const roomNo = z
+  .string({ error: 'Room number is required' })
+  .max(40, 'Room number: up to 10 letters or digits, like 101 or G-2')
+  .transform((v) => v.replace(/\s+/g, '').toUpperCase())
+  .pipe(
+    z
+      .string()
+      .min(1, 'Room number is required')
+      .regex(/^[A-Z0-9][A-Z0-9/-]{0,9}$/, 'Room number: up to 10 letters or digits, like 101 or G-2'),
+  );
+
+/** Whole paise between 0 and `max` (both in paise). */
+export const paise = (label, max) =>
+  z
+    .number({ error: `${label} is required` })
+    .int(`${label} must be in whole paise`)
+    .min(0, `${label} can’t be negative`)
+    .max(max, `${label} can be at most ₹${(max / 100).toLocaleString('en-IN')}`);
+
+export const yesNo = (label) => z.boolean({ error: `Choose yes or no for ${label}` });

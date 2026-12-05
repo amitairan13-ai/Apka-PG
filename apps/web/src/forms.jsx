@@ -10,11 +10,15 @@ export function useForm(initial) {
   const busyRef = useRef(false);
   const formRef = useRef(null);
 
-  const set = (name) => (e) => {
-    const v = e.currentTarget.type === 'checkbox' ? e.currentTarget.checked : e.currentTarget.value;
-    setValues((old) => ({ ...old, [name]: v }));
-    if (errors[name]) setErrors((old) => ({ ...old, [name]: undefined }));
-  };
+  /** onInput handler for a field; typing clears that field's error (and any `alsoClears`). */
+  const set =
+    (name, alsoClears = name) =>
+    (e) => {
+      const v = e.currentTarget.type === 'checkbox' ? e.currentTarget.checked : e.currentTarget.value;
+      setValues((old) => ({ ...old, [name]: v }));
+      if (errors[name] || errors[alsoClears])
+        setErrors((old) => ({ ...old, [name]: undefined, [alsoClears]: undefined }));
+    };
 
   /** Runs `send(values)`; it must return an api() result. Shows errors and focuses the first bad field. */
   const submit = (send, onOk) => async (e) => {

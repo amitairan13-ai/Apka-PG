@@ -11,6 +11,8 @@ export const PERMISSIONS = {
   'property.edit': OWNER,
   'staff.view': OWNER,
   'staff.manage': OWNER,
+  'rooms.view': ALL, // bed map, floors, rooms
+  'rooms.manage': OWNER, // add / edit / remove floors, rooms and beds ("setup", brief §4)
 };
 
 export function can(role, action) {

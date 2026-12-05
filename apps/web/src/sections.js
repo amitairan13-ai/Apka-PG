@@ -15,14 +15,7 @@ export const SECTIONS = [
     icon: 'bed',
     primary: true,
     group: 'Daily',
-    milestone: 2,
-    blurb:
-      'Every bed as a tile, floor by floor — see at a glance what is vacant, occupied, on notice or booked.',
-    points: [
-      'Set up floors, rooms (1–15 sharing, AC, balcony, bathroom) and beds',
-      'Filter by AC, balcony, sharing or vacant only',
-      'A marker on every bed with dues',
-    ],
+    ready: true,
   },
   {
     path: '/tenants',
@@ -140,6 +133,9 @@ const EXTRA = [
   { path: /^\/settings\/pgs\/[^/]+$/, label: 'Edit PG', parent: '/settings' },
   { path: '/settings/staff/new', label: 'Add staff', parent: '/settings' },
   { path: /^\/settings\/staff\/[^/]+$/, label: 'Staff member', parent: '/settings' },
+  { path: '/settings/rooms', label: 'Rooms & beds', parent: '/settings' },
+  { path: '/settings/rooms/new', label: 'Add rooms', parent: '/settings' },
+  { path: /^\/settings\/rooms\/[^/]+$/, label: 'Room', parent: '/settings' },
 ];
 
 export function findSection(path) {

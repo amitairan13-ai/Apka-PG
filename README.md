@@ -9,6 +9,9 @@ Clickable design: [`docs/prototype.html`](docs/prototype.html). Stack and rules:
 - **Milestone 1 — accounts:** owner sign-up, sign-in, sign out (here / everywhere), change password,
   several PGs per owner, staff logins (manager / caretaker) with PG access, roles checked on the server,
   activity log of sign-ins and changes.
+- **Milestone 2 — rooms & beds:** floors (add, rename, reorder, remove), rooms (one or many in a row,
+  1–15 sharing, AC, balcony, bathroom, rent per bed, electricity mode), beds made automatically
+  (`101-1`, `101-2`…), bed map with filters and vacant beds by room type, occupancy on Home.
 
 ## Run it on your computer
 

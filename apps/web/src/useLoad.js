@@ -1,5 +1,5 @@
 // Load data for a screen: { loading, data, error, reload }. Ignores answers that arrive after the
-// screen was left (no flicker of old data).
+// screen was left (no flicker of old data). A null path loads nothing.
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { api } from './api.js';
 
@@ -8,6 +8,10 @@ export function useLoad(path) {
   const live = useRef(0);
   const reload = useCallback(async () => {
     const ticket = ++live.current;
+    if (!path) {
+      setSt({ loading: false, data: null, error: null });
+      return;
+    }
     setSt((o) => ({ ...o, loading: true, error: null }));
     const r = await api('GET', path);
     if (ticket !== live.current) return;

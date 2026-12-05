@@ -249,7 +249,7 @@ test('laptop: side menu, owner settings, focus follows navigation, skip link', a
     'PG, staff & settings',
     'focus moves to the new screen’s heading',
   );
-  await page.getByRole('link', { name: /Lotus Girls PG/ }).click();
+  await page.getByRole('link', { name: /^Lotus Girls PG/ }).click();
   await heading(page, 'Lotus Girls PG').waitFor();
   assert.equal(
     await side.getByRole('link', { name: 'PG, staff & settings' }).getAttribute('aria-current'),
@@ -326,4 +326,154 @@ test('installable: manifest and icons are served', async () => {
     assert.equal(r.status, 200, icon.src);
   }
   assert.equal((await fetch(base + '/apple-touch-icon.png')).status, 200);
+});
+
+test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only look', async () => {
+  const { context, page, problems } = await open(PHONE);
+  await signUp(page, { name: 'Meena Shah', pg: 'Sai Residency' });
+
+  // Home sends the owner to set up rooms; the bed map is empty with a way to start.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await heading(page, 'Bed map').waitFor();
+  await page.getByText('No rooms yet.').waitFor();
+  await page.getByRole('link', { name: 'Set up rooms' }).click();
+  await heading(page, 'Rooms & beds').waitFor();
+
+  // Floors: quick add two, type one, reorder.
+  await page.getByRole('button', { name: '+ 1st floor' }).click();
+  await page.getByText('1st floor added').waitFor();
+  await page.getByRole('button', { name: '+ Ground floor' }).click();
+  await page.getByText('Ground floor added').first().waitFor();
+  await page.getByLabel('Add a floor', { exact: true }).fill('1st floor');
+  await page.getByRole('button', { name: 'Add floor' }).click();
+  await page.getByText('This PG already has a floor with this name').waitFor();
+  await page.getByRole('button', { name: 'Move Ground floor up' }).click();
+  await page.waitForFunction(() =>
+    /Ground floor[\s\S]*1st floor/.test(document.querySelector('.floor-list')?.innerText || ''),
+  );
+  await noA11yProblems(page, 'rooms setup');
+
+  // Add 101–106 on the 1st floor, triple sharing, AC, ₹8,000.
+  await page.getByRole('link', { name: 'Add rooms' }).click();
+  await heading(page, 'Add rooms').waitFor();
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByText('Enter the room number').waitFor();
+  await page.getByText('Enter the rent for one bed, like 8000').waitFor();
+  await page.getByText('Several in a row').click();
+  await page.getByLabel('From').fill('106');
+  await page.getByLabel('To').fill('101');
+  await page.getByText('The last room number must be the same or higher than the first').waitFor();
+  await page.getByLabel('From').fill('101');
+  await page.getByLabel('To').fill('106');
+  await page.getByLabel('Floor').selectOption({ label: '1st floor' });
+  await page.getByLabel('Sharing').selectOption('3');
+  await page.getByText('6 rooms: 101, 102, 103, 104, 105, 106 — 18 beds').waitFor();
+  await page.getByText('AC', { exact: true }).click();
+  await page.getByLabel('Rent per bed, per month').fill('8,000');
+  await noSidewaysScroll(page, 'add rooms');
+  await noA11yProblems(page, 'add rooms');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-add-rooms.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Add 6 rooms' }).click();
+  await page.getByText('6 rooms added with 18 beds').waitFor();
+  await heading(page, 'Rooms & beds').waitFor();
+
+  // One more room on the ground floor: single, non-AC, fixed electricity. Same number refused.
+  await page.getByRole('link', { name: 'Add rooms' }).click();
+  await heading(page, 'Add rooms').waitFor();
+  await page.getByLabel('Room number').fill('101');
+  await page.getByLabel('Floor').selectOption({ label: '1st floor' });
+  await page.getByLabel('Rent per bed, per month').fill('8000');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByText('Room 101 already exists in this PG').waitFor();
+  await page.getByLabel('Room number').fill('g1');
+  await page.getByLabel('Floor').selectOption({ label: 'Ground floor' });
+  await page.getByLabel('Sharing').selectOption('1');
+  await page.getByLabel('Rent per bed, per month').fill('12000.50');
+  await page.getByText('Fixed per bed').click();
+  await page.getByLabel('Electricity per bed, per month').fill('500');
+  await page.getByRole('button', { name: 'Add room' }).click();
+  await page.getByText('Room G1 added with 1 bed').waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-rooms-setup.png'), fullPage: true });
+
+  // Edit room 106: 3 → 4 beds, new rent.
+  await page.getByRole('link', { name: /^Room 106/ }).click();
+  await heading(page, 'Room 106').waitFor();
+  await page.getByLabel('Sharing').selectOption('4');
+  await page.getByText('Adds a bed.').waitFor();
+  await page.getByLabel('Rent per bed, per month').fill('7500');
+  await noA11yProblems(page, 'edit room');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-edit-room.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText('Room 106 saved').waitFor();
+
+  // Bed map: 7 rooms, 20 beds, all vacant; filters; tap a bed.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await heading(page, 'Bed map').waitFor();
+  await page.locator('.bed').first().waitFor();
+  const kpi = (name) => page.locator('.kpi').filter({ hasText: name }).locator('dd');
+  assert.equal(await kpi('Beds').textContent(), '20');
+  assert.equal(await kpi('Vacant').textContent(), '20');
+  assert.equal(await kpi('Occupancy').textContent(), '0%');
+  assert.equal(await page.locator('.bed').count(), 20);
+  await noSidewaysScroll(page, 'bed map');
+  await noA11yProblems(page, 'bed map');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-bed-map.png'), fullPage: true });
+
+  await page.getByLabel('AC', { exact: true }).selectOption('no');
+  await page.getByText('Showing 1 of 7 rooms.').waitFor();
+  assert.equal(await page.locator('.bed').count(), 1);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByLabel('Sharing').selectOption({ label: 'Triple' });
+  await page.getByText('Showing 5 of 7 rooms.').waitFor();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+
+  await page.getByRole('button', { name: 'Bed G1-1, Vacant' }).click();
+  await page
+    .getByText('Rent ₹12,000.50 a month. Electricity: fixed per bed (₹500 a bed).', { exact: false })
+    .waitFor();
+  await page.getByRole('table').getByText('Triple · AC · Attached bath').waitFor();
+
+  // Home: rooms step done and today's figures.
+  await menu(page).getByRole('link', { name: 'Home' }).click();
+  await page.getByText('7 rooms, 20 beds').waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-home-beds.png'), fullPage: true });
+
+  // A caretaker sees the bed map but no setup.
+  const care = newMobile();
+  await page.goto(base + '/settings/staff/new');
+  await heading(page, 'Add staff').waitFor();
+  await page.getByLabel('Name').fill('Raju');
+  await page.getByLabel('Mobile number').fill(care);
+  await page.getByLabel('Their password').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Add staff' }).click();
+  await page.getByText('Raju added').waitFor();
+
+  const staff = await open(PHONE);
+  await signIn(staff.page, care);
+  await heading(staff.page, 'Sai Residency').waitFor();
+  await menu(staff.page).getByRole('link', { name: 'Beds' }).click();
+  await heading(staff.page, 'Bed map').waitFor();
+  await staff.page.locator('.bed').first().waitFor();
+  assert.equal(await staff.page.locator('.bed').count(), 20);
+  await staff.page.getByRole('button', { name: 'Bed 101-1, Vacant' }).click();
+  assert.equal(
+    await staff.page.getByRole('link', { name: /Edit room/ }).count(),
+    0,
+    'no edit link for staff',
+  );
+  await staff.page.goto(base + '/settings/rooms');
+  await heading(staff.page, 'Rooms & beds').waitFor();
+  await staff.page.getByText('Only the PG owner can change settings').waitFor();
+
+  // Laptop view of the bed map.
+  const lap = await open(LAPTOP);
+  await lap.context.addCookies(await context.cookies());
+  await lap.page.goto(base + '/beds');
+  await heading(lap.page, 'Bed map').waitFor();
+  await noSidewaysScroll(lap.page, 'laptop bed map');
+  await lap.page.screenshot({ path: path.join(SHOTS, 'laptop-bed-map.png'), fullPage: true });
+
+  for (const p of [problems, staff.problems, lap.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), staff.context.close(), lap.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });

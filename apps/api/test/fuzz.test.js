@@ -44,6 +44,18 @@ const FIELDS = [
   'property_ids',
   'current_password',
   'new_password',
+  'floor_id',
+  'floor_ids',
+  'room_no',
+  'room_nos',
+  'sharing',
+  'ac',
+  'balcony',
+  'attached_bath',
+  'rent_per_bed',
+  'elec_mode',
+  'elec_fixed_per_bed',
+  'version',
 ];
 
 test('junk in every field of every route never causes a server error', async () => {
@@ -56,6 +68,20 @@ test('junk in every field of every route never causes a server error', async () 
     property_ids: [propertyId],
   });
   assert.equal(staff.status, 201);
+  const pg = `/properties/${propertyId}`;
+  const floor = (await a.post(`${pg}/floors`, { name: 'Fuzz floor' })).body;
+  const room = await a.post(`${pg}/rooms`, {
+    floor_id: floor.id,
+    room_nos: ['F1'],
+    sharing: 2,
+    ac: true,
+    balcony: true,
+    attached_bath: false,
+    rent_per_bed: 500000,
+    elec_mode: 'none',
+  });
+  assert.equal(room.status, 201);
+  const roomId = room.body.rooms[0].id;
   const routes = [
     ['POST', '/auth/signup'],
     ['POST', '/auth/login'],
@@ -65,6 +91,13 @@ test('junk in every field of every route never causes a server error', async () 
     ['POST', '/staff'],
     ['PATCH', `/staff/${staff.body.id}`],
     ['POST', `/staff/${staff.body.id}/reset-password`],
+    ['POST', `${pg}/floors`],
+    ['PATCH', `${pg}/floors/${floor.id}`],
+    ['PUT', `${pg}/floors/order`],
+    ['POST', `${pg}/rooms`],
+    ['PATCH', `${pg}/rooms/${roomId}`],
+    ['DELETE', `${pg}/rooms/${roomId}`],
+    ['DELETE', `${pg}/floors/${floor.id}`],
   ];
   let calls = 0;
   for (const [method, path] of routes) {
@@ -84,7 +117,7 @@ test('junk in every field of every route never causes a server error', async () 
   }
   // Odd ids and paths.
   for (const id of ['x', '1', '%00', '..%2F..', '00000000-0000-0000-0000-00000000000g', 'a'.repeat(500)]) {
-    for (const p of [`/properties/${id}`, `/staff/${id}`]) {
+    for (const p of [`/properties/${id}`, `/staff/${id}`, `/properties/${id}/rooms`, `${pg}/rooms/${id}`]) {
       const r = await a.get(p);
       calls++;
       assert.ok([400, 404].includes(r.status), `${p} → ${r.status}`);
