@@ -31,14 +31,15 @@ export const SECTIONS = [
     icon: 'wallet',
     primary: true,
     group: 'Money',
-    milestone: 4,
-    blurb:
-      'Collect rent and deposits by cash, UPI, bank, card or cheque, with a receipt to share on WhatsApp.',
-    points: [
-      'A receipt with your PG name for every payment',
-      'A wrong entry is reversed with a reason — never deleted',
-      'Deposits kept separate from rent',
-    ],
+    ready: true,
+  },
+  {
+    path: '/deposits',
+    label: 'Deposits',
+    title: 'Deposit register',
+    icon: 'shield',
+    group: 'Money',
+    ready: true,
   },
   {
     path: '/billing',
@@ -134,6 +135,8 @@ const EXTRA = [
   { path: /^\/tenants\/[^/]+\/shift$/, label: 'Shift bed', parent: '/tenants' },
   { path: /^\/tenants\/[^/]+$/, label: 'Tenant', parent: '/tenants' },
   { path: '/settings/rooms/new', label: 'Add rooms', parent: '/settings' },
+  { path: '/payments/new', label: 'Collect payment', parent: '/payments' },
+  { path: /^\/receipts\/[^/]+$/, label: 'Receipt', parent: '/payments' },
   { path: /^\/settings\/rooms\/[^/]+$/, label: 'Room', parent: '/settings' },
 ];
 

@@ -237,7 +237,7 @@ test('laptop: side menu, owner settings, focus follows navigation, skip link', a
   const { context, page, problems } = await open(LAPTOP);
   await signUp(page, { name: 'Meera Shah', pg: 'Lotus Girls PG' });
   const side = menu(page);
-  assert.equal(await side.getByRole('link').count(), 11, 'side menu lists every screen for the owner');
+  assert.equal(await side.getByRole('link').count(), 12, 'side menu lists every screen for the owner');
   await noSidewaysScroll(page, 'laptop home');
   await noA11yProblems(page, 'laptop home');
   await page.screenshot({ path: path.join(SHOTS, 'laptop-home.png') });
@@ -675,5 +675,209 @@ test('tenants: add in steps (draft kept), photo, booking from the bed map, shift
 
   for (const p of [problems, staff.problems]) assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), staff.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('money: opening dues, collect by UPI, receipt, WhatsApp link, reverse, deposit, cancel with refund', async () => {
+  const { context, page, problems } = await open(PHONE);
+  // WhatsApp is outside this test: answer its address with a blank page and remember what was sent.
+  const sent = [];
+  await context.route('https://wa.me/**', (route) => {
+    sent.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<title>WhatsApp</title>' });
+  });
+  await signUp(page, { name: 'Kavita Joshi', pg: 'Om Sai PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](`${base}/api/properties/${pid}${p}`, { data });
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const floor = await api('post', '/floors', { name: 'Ground' });
+  const rooms = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['101', '102'],
+    sharing: 2,
+    ac: false,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 800000,
+    elec_mode: 'meter',
+  });
+  const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+  const later = new Date(Date.now() + 330 * 60_000 + 7 * 864e5).toISOString().slice(0, 10);
+  const priya = await api('post', '/tenants', {
+    name: 'Priya Nair',
+    mobile: '9845011111',
+    move_in: today,
+    bed_id: rooms.rooms[0].beds[0].id,
+    deposit_agreed: 1000000,
+  });
+
+  // Opening dues from before, on the tenant's page.
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await heading(page, 'Priya Nair').waitFor();
+  await page.getByRole('heading', { name: 'Account' }).waitFor();
+  await page.getByLabel('More actions').selectOption('opening_dues');
+  await page.getByLabel('Amount').fill('8,000');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Opening dues', { exact: true }).waitFor();
+  await page.getByText('Owes', { exact: false }).count();
+
+  // Collect it by UPI: the UTR is required.
+  await page.getByRole('link', { name: 'Collect payment' }).click();
+  await heading(page, 'Collect payment').waitFor();
+  assert.equal(await page.getByLabel('Amount').inputValue(), '8000', 'what they owe, filled in');
+  await page.getByText('UPI', { exact: true }).click();
+  await noA11yProblems(page, 'collect payment');
+  await page.getByRole('button', { name: /Save ₹8,000 and make receipt/ }).click();
+  await page.getByText('Enter the UTR / transaction number').waitFor();
+  await page.getByLabel('UTR / transaction number').fill('4123 9876 5501');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-collect-payment.png'), fullPage: true });
+  await page.getByRole('button', { name: /Save ₹8,000 and make receipt/ }).click();
+  await heading(page, 'Receipt OSP/26-27/0001').waitFor();
+  await page.getByText('Rupees Eight Thousand only').waitFor();
+  await noSidewaysScroll(page, 'receipt');
+  await noA11yProblems(page, 'receipt');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-receipt.png'), fullPage: true });
+  await page.emulateMedia({ media: 'print' });
+  await page.screenshot({ path: path.join(SHOTS, 'phone-receipt-print.png'), fullPage: true });
+  assert.equal(
+    await page.getByRole('button', { name: 'Share on WhatsApp' }).isVisible(),
+    false,
+    'buttons not printed',
+  );
+  await page.emulateMedia({ media: 'screen' });
+
+  // Share on WhatsApp: the message carries a private link that opens without signing in.
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Share on WhatsApp' }).click();
+  await (await popup).waitForLoadState();
+  await page.getByText('Shared link:').waitFor();
+  assert.equal(sent.length, 1);
+  const msg = decodeURIComponent(new URL(sent[0]).searchParams.get('text'));
+  assert.match(sent[0], /^https:\/\/wa\.me\/919845011111\?/);
+  assert.match(msg, /Receipt OSP\/26-27\/0001 — Om Sai PG/);
+  const link = msg.match(/https?:\/\/\S+\/r\/[A-Za-z0-9_-]{43}/)[0];
+  const visitor = await open(PHONE);
+  await visitor.page.goto(link);
+  await visitor.page.getByRole('article', { name: 'Receipt OSP/26-27/0001' }).waitFor();
+  await visitor.page.getByText('Priya Nair').waitFor();
+  assert.equal(
+    await visitor.page.getByText('9845011111').count(),
+    0,
+    'no phone number on the shared receipt',
+  );
+  await noA11yProblems(visitor.page, 'shared receipt');
+  await visitor.page.screenshot({ path: path.join(SHOTS, 'phone-shared-receipt.png'), fullPage: true });
+
+  // Payments screen.
+  await menu(page).getByRole('link', { name: 'Payments' }).click();
+  await heading(page, 'Payments').waitFor();
+  await page.getByText('Priya Nair').waitFor();
+  await noSidewaysScroll(page, 'payments');
+  await noA11yProblems(page, 'payments');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-payments.png'), fullPage: true });
+
+  // Reverse it (the cheque bounced): the receipt says so, the shared link too.
+  await page.getByRole('link', { name: /Priya Nair/ }).click();
+  await heading(page, 'Receipt OSP/26-27/0001').waitFor();
+  await page.getByRole('button', { name: 'Reverse this payment' }).click();
+  await page.getByRole('button', { name: 'Yes, reverse' }).click();
+  await page.getByText('Reason is required').waitFor();
+  await page.getByLabel('Reason').fill('UPI payment failed');
+  await page.getByRole('button', { name: 'Yes, reverse' }).click();
+  await page.getByText(/Reversed on .* UPI payment failed/).waitFor();
+  await visitor.page.reload();
+  await visitor.page.getByText(/Reversed on/).waitFor();
+  assert.equal(await visitor.page.getByText('UPI payment failed').count(), 0, 'reason stays private');
+
+  // The bed map shows the dues corner again.
+  await menu(page).getByRole('link', { name: 'Beds' }).click();
+  await page.getByRole('button', { name: 'Bed 101-1, Occupied, Priya Nair, has dues' }).waitFor();
+
+  // Deposit: collected from the tenant's page, on the register.
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await page.getByRole('link', { name: 'Collect deposit' }).click();
+  await heading(page, 'Collect deposit').waitFor();
+  assert.equal(await page.getByLabel('Amount').inputValue(), '10000');
+  await page.getByRole('button', { name: /Save ₹10,000 and make receipt/ }).click();
+  await heading(page, 'Receipt OSP/26-27/0002').waitFor();
+  await page.getByText('Security deposit').waitFor();
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await page.getByRole('heading', { name: 'Statement' }).waitFor();
+  await noSidewaysScroll(page, 'tenant account');
+  await noA11yProblems(page, 'tenant account');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-tenant-account.png'), fullPage: true });
+  await page.goto(`${base}/deposits`);
+  await heading(page, 'Deposit register').waitFor();
+  await page.getByRole('cell', { name: /Priya Nair/ }).waitFor();
+  await noA11yProblems(page, 'deposit register');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-deposits.png'), fullPage: true });
+
+  // A booking with a deposit is cancelled: part refunded, the rest kept.
+  const rahul = await api('post', '/tenants', {
+    name: 'Rahul Verma',
+    mobile: '9845022222',
+    move_in: later,
+    bed_id: rooms.rooms[1].beds[0].id,
+    deposit_agreed: 500000,
+  });
+  await api('post', `/tenants/${rahul.id}/entries`, {
+    type: 'deposit',
+    amount: 500000,
+    mode: 'cash',
+    date: today,
+    idempotency_key: 'e2e-deposit-rahul-0001',
+  });
+  await page.goto(`${base}/tenants/${rahul.id}`);
+  await page.getByRole('button', { name: 'Cancel booking' }).click();
+  await page.getByText('Deposit held: ₹5,000').waitFor();
+  await page.getByLabel('Reason').fill('Got a job in another city');
+  await page.getByLabel('Refund to tenant').fill('3000');
+  await page.getByText('₹2,000 is kept as a cancellation charge').waitFor();
+  await page.getByText('Bank', { exact: true }).click();
+  await page.getByLabel('UTR / transaction number').fill('NEFT991');
+  await page.screenshot({ path: path.join(SHOTS, 'phone-cancel-deposit.png'), fullPage: true });
+  await page.getByRole('button', { name: 'Yes, cancel' }).click();
+  await page.getByText('Cancelled: Got a job in another city').waitFor();
+  await page.getByText('Deposit refunded', { exact: true }).waitFor();
+  await page
+    .locator('.statement')
+    .getByText(/Cancellation charge/)
+    .first()
+    .waitFor();
+  await page.screenshot({ path: path.join(SHOTS, 'phone-cancelled-booking.png'), fullPage: true });
+
+  // A caretaker collects but can't reverse or add charges.
+  const care = newMobile();
+  await page.request.post(`${base}/api/staff`, {
+    data: { name: 'Raju', mobile: care, role: 'caretaker', password: PASSWORD, property_ids: [pid] },
+  });
+  const staff = await open(PHONE);
+  await signIn(staff.page, care);
+  await heading(staff.page, 'Om Sai PG').waitFor();
+  await staff.page.goto(`${base}/tenants/${priya.id}`);
+  await staff.page.getByRole('heading', { name: 'Statement' }).waitFor();
+  assert.equal(await staff.page.getByLabel('More actions').count(), 0);
+  assert.equal(await staff.page.getByRole('button', { name: 'Reverse' }).count(), 0);
+  await staff.page.getByRole('link', { name: 'OSP/26-27/0002' }).click();
+  await heading(staff.page, 'Receipt OSP/26-27/0002').waitFor();
+  assert.equal(await staff.page.getByRole('button', { name: 'Reverse this payment' }).count(), 0);
+
+  // Laptop: payments with the side menu.
+  const lap = await open(LAPTOP);
+  await signIn(lap.page, me.user.mobile.replace(/^\+91/, ''));
+  await heading(lap.page, 'Om Sai PG').waitFor();
+  await lap.page.goto(`${base}/payments`);
+  await heading(lap.page, 'Payments').waitFor();
+  await lap.page.getByText('Rahul Verma').waitFor();
+  await noA11yProblems(lap.page, 'laptop payments');
+  await lap.page.screenshot({ path: path.join(SHOTS, 'laptop-payments.png'), fullPage: true });
+
+  for (const p of [problems, visitor.problems, staff.problems, lap.problems])
+    assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), visitor.context.close(), staff.context.close(), lap.context.close()]);
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });

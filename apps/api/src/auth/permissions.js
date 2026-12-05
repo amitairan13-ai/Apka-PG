@@ -18,6 +18,10 @@ export const PERMISSIONS = {
   'tenant.manage': ALL, // add, edit, shift bed, cancel a booking, ID photos
   'tenant.rent': OWNER_MANAGER, // a rent other than the room's, discounts (caretakers can't, §4)
   'tenant.import': OWNER,
+  'money.view': ALL, // accounts, statements, receipts, payments list, deposit register
+  'money.collect': ALL, // collect payments and deposits, share receipts
+  'money.adjust': OWNER_MANAGER, // charges, credits, refund an advance, opening balances, deposit refund / keep
+  'money.reverse': OWNER_MANAGER, // reversals (caretakers can't, brief §4)
 };
 
 export function can(role, action) {

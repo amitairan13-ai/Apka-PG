@@ -11,7 +11,9 @@ import { validate } from '../http/validate.js';
 import { detectImageType, MAX_IMAGE_BYTES, stripJpegMetadata } from '../images.js';
 import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
 import { can } from '../auth/permissions.js';
-import { text } from '../schemas.js';
+import { addEntries, balanceOf, balances, lockTenant } from '../ledger.js';
+import { paise, text } from '../schemas.js';
+import { checkModeReference, modeField, referenceField } from './money.js';
 import { createSchema, date, editSchema, maskId, resolveTenant } from '../tenantRules.js';
 
 const TABS = {
@@ -30,7 +32,12 @@ const shiftBody = z.object({
 const cancelBody = z.object({
   version: z.number({ error: 'Reload and try again' }).int().min(1),
   reason: text('Reason', 300),
+  // When a deposit is held: how much goes back; the rest is kept as a cancellation charge.
+  deposit_refund: paise('Refund', 100_000_000).optional(),
+  refund_mode: modeField.optional(),
+  refund_reference: referenceField,
 });
+const rupees = (p) => `₹${(p / 100).toLocaleString('en-IN')}`;
 
 const fieldError = (status, field, message) =>
   new AppError(status, status === 409 ? 'CONFLICT' : 'VALIDATION', message, {
@@ -199,7 +206,18 @@ export function tenantRoutes({ pool, storage }) {
         LIMIT 5000`,
       [p.id, today],
     );
-    res.json(rows.map((t) => ({ ...t, state: stateOf(t, today) })));
+    const bal = await balances(
+      pool,
+      rows.map((t) => t.id),
+    );
+    res.json(
+      rows.map((t) => ({
+        ...t,
+        state: stateOf(t, today),
+        dues: bal.get(t.id).dues,
+        deposit_held: bal.get(t.id).deposit,
+      })),
+    );
   });
 
   r.get('/tenants/:tenantId', requirePermission('tenant.view'), async (req, res) => {
@@ -385,6 +403,72 @@ export function tenantRoutes({ pool, storage }) {
         const before = await loadTenant(c, p.id, req.params.tenantId, { lock: true });
         if (before.version !== b.version) throw stale();
         if (before.status !== 'active') throw conflict('This tenant is not current');
+        await lockTenant(c, before.id);
+        const bal = await balanceOf(c, before.id);
+        if (bal.dues > 0)
+          throw conflict(
+            `${before.name} owes ${rupees(bal.dues)}. Collect it, or give a credit, before cancelling.`,
+          );
+        if (bal.dues < 0)
+          throw conflict(
+            `${before.name} has paid ${rupees(-bal.dues)} in advance. Refund the advance before cancelling.`,
+          );
+        let refund = 0;
+        let keep = 0;
+        if (bal.deposit > 0) {
+          if (!can(req.user.role, 'money.adjust'))
+            throw new AppError(
+              403,
+              'NOT_ALLOWED',
+              `A deposit of ${rupees(bal.deposit)} is held. Only the owner or manager can cancel and refund or keep it.`,
+            );
+          if (b.deposit_refund === undefined)
+            throw fieldError(
+              400,
+              'deposit_refund',
+              `Say how much of the ${rupees(bal.deposit)} deposit to refund (₹0 keeps it all)`,
+            );
+          if (b.deposit_refund > bal.deposit)
+            throw fieldError(
+              400,
+              'deposit_refund',
+              `The deposit held is ${rupees(bal.deposit)}; refund up to that`,
+            );
+          refund = b.deposit_refund;
+          keep = bal.deposit - refund;
+          const today = todayIndia();
+          if (refund > 0) {
+            const reference = checkModeReference(b.refund_mode, b.refund_reference, {
+              modeField: 'refund_mode',
+              refField: 'refund_reference',
+            });
+            await addEntries(c, req.user, p, before.id, [
+              {
+                bucket: 'deposit',
+                kind: 'deprefund',
+                amount: -refund,
+                entry_date: today,
+                mode: b.refund_mode,
+                reference,
+                note: 'Booking cancelled: deposit refunded',
+              },
+            ]);
+          }
+          if (keep > 0) {
+            const note = 'Booking cancelled: kept from the deposit as a cancellation charge';
+            await addEntries(c, req.user, p, before.id, [
+              {
+                bucket: 'dues',
+                kind: 'charge',
+                amount: keep,
+                entry_date: today,
+                note: 'Cancellation charge',
+              },
+              { bucket: 'deposit', kind: 'depadj', amount: -keep, entry_date: today, note },
+              { bucket: 'dues', kind: 'depadj', amount: -keep, entry_date: today, note },
+            ]);
+          }
+        }
         await c.query('UPDATE bed_stays SET voided = true WHERE tenant_id = $1 AND NOT voided', [before.id]);
         const { rows } = await c.query(
           `UPDATE tenants SET status = 'cancelled', cancel_reason = $2, version = version + 1, updated_at = now()
@@ -393,7 +477,13 @@ export function tenantRoutes({ pool, storage }) {
         );
         await audit(c, req, 'tenant.cancel', {
           propertyId: p.id,
-          detail: { tenant_id: before.id, name: before.name, reason: b.reason },
+          detail: {
+            tenant_id: before.id,
+            name: before.name,
+            reason: b.reason,
+            deposit_refund: refund,
+            deposit_kept: keep,
+          },
         });
         return tenantDetail(c, rows[0]);
       });

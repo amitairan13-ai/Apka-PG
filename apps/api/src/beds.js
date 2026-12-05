@@ -2,6 +2,7 @@
 // Every rule that must not touch a taken bed (shrinking or removing a room, giving the bed to
 // someone else) asks these functions; the database's exclusion constraint is the final guard.
 import { todayIndia } from './dates.js';
+import { balances } from './ledger.js';
 
 /** Ids (from `bedIds`) with a current or future stay — someone staying, or booked in. */
 export async function occupiedBedIds(db, bedIds, today = todayIndia()) {
@@ -35,5 +36,8 @@ export async function bedStatuses(db, propertyId, today = todayIndia()) {
     if (map.has(r.bed_id)) continue; // ordered by date: whoever is there first (today) wins
     map.set(r.bed_id, { status, tenant: { id: r.id, name: r.name }, dues: false, from: r.from_date });
   }
+  // The red dues corner: the tenant in the bed owes money (money rule 1: always worked out from the ledger).
+  const owed = await balances(db, [...new Set([...map.values()].map((v) => v.tenant.id))]);
+  for (const v of map.values()) v.dues = owed.get(v.tenant.id).dues > 0;
   return map;
 }

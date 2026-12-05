@@ -1,6 +1,7 @@
 // "Try to break it": every route gets junk input. Nothing may ever answer 500 or crash.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { todayIndia } from '../src/dates.js';
 import { agent, signUpOwner, startTestApp } from './helpers.js';
 
 let s;
@@ -73,6 +74,16 @@ const FIELDS = [
   'headers',
   'rows',
   'dry_run',
+  'type',
+  'amount',
+  'mode',
+  'reference',
+  'note',
+  'idempotency_key',
+  'deposit_refund',
+  'refund_mode',
+  'refund_reference',
+  'receipt_code',
 ];
 
 test('junk in every field of every route never causes a server error', async () => {
@@ -108,7 +119,19 @@ test('junk in every field of every route never causes a server error', async () 
   });
   assert.equal(tenant.status, 201);
   const tid = tenant.body.id;
+  const pay = await a.post(`${pg}/tenants/${tid}/entries`, {
+    type: 'payment',
+    amount: 100000,
+    date: todayIndia(),
+    mode: 'cash',
+    idempotency_key: 'fuzz-payment-key-0001',
+  });
+  const eid = pay.body.id;
   const routes = [
+    ['POST', `${pg}/tenants/${tid}/entries`],
+    ['POST', `${pg}/entries/${eid}/reverse`],
+    ['POST', `${pg}/entries/${eid}/link`],
+    ['POST', `${pg}/entries/${eid}/link/off`],
     ['POST', `${pg}/tenants`],
     ['PATCH', `${pg}/tenants/${tid}`],
     ['POST', `${pg}/tenants/${tid}/shift`],
@@ -148,7 +171,16 @@ test('junk in every field of every route never causes a server error', async () 
   }
   // Odd ids and paths.
   for (const id of ['x', '1', '%00', '..%2F..', '00000000-0000-0000-0000-00000000000g', 'a'.repeat(500)]) {
-    for (const p of [`/properties/${id}`, `/staff/${id}`, `/properties/${id}/rooms`, `${pg}/rooms/${id}`]) {
+    for (const p of [
+      `/properties/${id}`,
+      `/staff/${id}`,
+      `/properties/${id}/rooms`,
+      `${pg}/rooms/${id}`,
+      `${pg}/tenants/${id}/account`,
+      `${pg}/entries/${id}/receipt`,
+      `/r/${id}`,
+      `${pg}/payments?from=${id}&q=${id}`,
+    ]) {
       const r = await a.get(p);
       calls++;
       assert.ok([400, 404].includes(r.status), `${p} → ${r.status}`);

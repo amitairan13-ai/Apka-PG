@@ -32,6 +32,7 @@ import {
 import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
 import { formatMobile } from './account.jsx';
+import { DepositOnCancel, TenantAccount } from './money.jsx';
 import { BackLink, LoadError, Loading, NotFoundInline } from './settings.jsx';
 
 function useTenantPg() {
@@ -136,6 +137,7 @@ export function TenantsList() {
                     <small class="mut">
                       {formatRupees(t.rent)} · {t.state === 'booked' ? 'moves in' : 'moved in'}{' '}
                       {formatDate(t.move_in)}
+                      {t.dues > 0 && <span class="due-text"> · owes {formatRupees(t.dues)}</span>}
                     </small>
                   </span>
                   <Icon name="chevron" size={18} class="chev" />
@@ -943,6 +945,8 @@ function TenantView({ pg, t, reload }) {
         </div>
       )}
 
+      <TenantAccount key={t.version} pg={pg} t={t} />
+
       <h2>Person</h2>
       <Facts
         items={[
@@ -1051,7 +1055,29 @@ function IdPhotos({ pg, t, reload, editable }) {
 
 function CancelTenant({ pg, t, reload }) {
   const [open, setOpen] = useState(false);
-  const f = useForm({ reason: '' });
+  const acc = useLoad(open ? `${tenantsPath(pg.id)}/${t.id}/account` : null);
+  const held = acc.data?.deposit_held || 0;
+  const f = useForm({ reason: '', deposit_refund: '', refund_mode: 'cash', refund_reference: '' });
+  const send = (v) => {
+    const body = { reason: v.reason, version: t.version };
+    if (held > 0) {
+      const refund = parseRupees(v.deposit_refund);
+      if (refund === null || Number.isNaN(refund))
+        return Promise.resolve({
+          ok: false,
+          status: 400,
+          error: null,
+          data: null,
+          fields: { deposit_refund: 'Enter how much to refund (0 keeps it all)' },
+        });
+      Object.assign(body, {
+        deposit_refund: refund,
+        refund_mode: v.refund_mode,
+        refund_reference: v.refund_reference,
+      });
+    }
+    return api('POST', `${tenantsPath(pg.id)}/${t.id}/cancel`, body);
+  };
   if (!open) {
     return (
       <>
@@ -1074,13 +1100,10 @@ function CancelTenant({ pg, t, reload }) {
         ref={f.formRef}
         class="form confirm"
         noValidate
-        onSubmit={f.submit(
-          (v) => api('POST', `${tenantsPath(pg.id)}/${t.id}/cancel`, { ...v, version: t.version }),
-          () => {
-            toast(`${t.name} cancelled. The bed is free.`);
-            reload();
-          },
-        )}
+        onSubmit={f.submit(send, () => {
+          toast(`${t.name} cancelled. The bed is free.`);
+          reload();
+        })}
       >
         <FormError error={f.formError} />
         <TextField
@@ -1091,6 +1114,14 @@ function CancelTenant({ pg, t, reload }) {
           maxLength={300}
           placeholder="Changed plans"
         />
+        {acc.loading && !acc.data ? <Loading /> : held > 0 && <DepositOnCancel held={held} f={f} />}
+        {acc.data && acc.data.dues !== 0 && (
+          <p class="notice-bad">
+            {acc.data.dues > 0
+              ? `${t.name} owes ${formatRupees(acc.data.dues)}. Collect it or give a credit first.`
+              : `${t.name} paid ${formatRupees(-acc.data.dues)} in advance. Refund it first (Account → More).`}
+          </p>
+        )}
         <p class="mut small">The entry is kept in your records with this reason.</p>
         <div class="row">
           <Submit busy={f.busy}>Yes, cancel</Submit>

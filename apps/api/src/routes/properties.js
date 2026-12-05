@@ -32,6 +32,12 @@ const editBody = z.object({
   default_notice_days: whole('Notice period', 0, 180).optional(),
   default_agreement_months: whole('Agreement length', 1, 60).optional(),
   default_lock_in_months: whole('Lock-in', 0, 60).optional(),
+  receipt_code: z
+    .string()
+    .max(20, 'Receipt code: 2 to 5 letters, like OSP')
+    .transform((v) => v.replace(/\s+/g, '').toUpperCase())
+    .pipe(z.string().regex(/^[A-Z]{2,5}$/, 'Receipt code: 2 to 5 letters, like OSP'))
+    .optional(),
 });
 
 const nameTaken = () => {

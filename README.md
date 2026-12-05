@@ -16,6 +16,10 @@ Clickable design: [`docs/prototype.html`](docs/prototype.html). Stack and rules:
   move-in), tenant page with call / WhatsApp, edit, bed shift, cancel with reason, private ID photos
   (R2 or database), Excel / CSV import with preview (all-or-nothing), PG defaults for notice,
   agreement length and lock-in.
+- **Milestone 4 — money core:** one append-only ledger; collect payments and deposits (cash / UPI /
+  bank / card / cheque), receipts numbered `CODE/26-27/0001` with print / PDF and a private WhatsApp
+  link, reversals with a reason, charges, credits, advance refunds, opening balances, deposit register,
+  booking cancellation with deposit refund or cancellation charge, dues marker on the bed map.
 
 ## Run it on your computer
 

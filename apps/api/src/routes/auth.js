@@ -34,6 +34,7 @@ export const publicProperty = (p) => ({
   default_notice_days: p.default_notice_days,
   default_agreement_months: p.default_agreement_months,
   default_lock_in_months: p.default_lock_in_months,
+  receipt_code: p.receipt_code,
 });
 
 /** Everything the app needs after sign-in. */

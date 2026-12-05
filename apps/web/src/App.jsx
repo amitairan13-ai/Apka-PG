@@ -11,6 +11,7 @@ import { describe, useHealth } from './useHealth.js';
 import { Account } from './screens/account.jsx';
 import { SignIn, SignUp } from './screens/auth.jsx';
 import { BedMap, Kpis } from './screens/beds.jsx';
+import { CollectPayment, DepositRegister, Payments, PublicReceipt, ReceiptPage } from './screens/money.jsx';
 import { RoomAdd, RoomEdit, RoomsSetup } from './screens/rooms.jsx';
 import { TenantImport } from './screens/tenantImport.jsx';
 import { ShiftBed, TenantAdd, TenantEdit, TenantPage, TenantsList } from './screens/tenants.jsx';
@@ -113,7 +114,12 @@ function HomeInner({ health, onRetry, s, pg }) {
       href: hasTenants ? '/tenants' : '/tenants/new',
       ready: true,
     },
-    { title: 'Collect your first rent', text: 'Cash, UPI, bank, card or cheque', href: '/payments' },
+    {
+      title: 'Collect your first rent',
+      text: 'Cash, UPI, bank, card or cheque — with a receipt',
+      href: hasTenants ? '/payments/new' : '/payments',
+      ready: true,
+    },
   ].filter(Boolean);
   return (
     <>
@@ -342,6 +348,7 @@ function SignedInApp({ path, s, health, recheck }) {
   let screen;
   const m = path.match(/^\/settings\/(pgs|staff|rooms)\/([^/]+)$/);
   const t = path.match(/^\/tenants\/([0-9a-f-]{36})(?:\/(edit|shift))?$/);
+  const rc = path.match(/^\/receipts\/([0-9a-f-]{36})$/);
   if (path === '/') screen = <Home health={health} onRetry={recheck} s={s} />;
   else if (path === '/account') screen = <Account />;
   else if (path === '/settings') screen = <SettingsHome />;
@@ -360,6 +367,10 @@ function SignedInApp({ path, s, health, recheck }) {
       ) : (
         <TenantPage id={t[1]} />
       );
+  else if (path === '/payments') screen = <Payments />;
+  else if (path === '/payments/new') screen = <CollectPayment />;
+  else if (path === '/deposits') screen = <DepositRegister />;
+  else if (rc) screen = <ReceiptPage id={rc[1]} />;
   else if (path === '/settings/rooms') screen = <RoomsSetup />;
   else if (path === '/settings/rooms/new') screen = <RoomAdd />;
   else if (m && m[1] === 'rooms') screen = <RoomEdit id={m[2]} />;
@@ -465,6 +476,15 @@ export function App() {
     if (s.status === 'in' && (path === '/signin' || path === '/signup')) navigate('/', { replace: true });
   }, [s.status, path]);
 
+  // A receipt shared on WhatsApp opens for anyone with the link, signed in or not.
+  const shared = path.match(/^\/r\/([A-Za-z0-9_-]{1,100})$/);
+  if (shared)
+    return (
+      <>
+        <PublicReceipt token={shared[1]} />
+        <Toasts />
+      </>
+    );
   if (s.status === 'loading') return <Splash />;
   if (s.status === 'error') return <Splash error={s.error} onRetry={refresh} />;
   if (s.status === 'out') return <SignedOutApp path={path} health={health} recheck={recheck} />;
