@@ -1,0 +1,37 @@
+# Apka PG — STAGING on Render (Blueprint).
+# Render → New → Blueprint → pick the Apka-PG repo. Creates a web service and its own PostgreSQL.
+# Production is set up separately at milestone 8.
+services:
+  - type: web
+    name: apka-pg-staging
+    runtime: node
+    region: singapore
+    plan: starter
+    branch: main
+    # --include=dev: the build needs Vite even though NODE_ENV=production.
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    # Deploy only after GitHub CI (lint, tests, browser tests) has passed.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: '22'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: apka-pg-staging-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+
+databases:
+  - name: apka-pg-staging-db
+    databaseName: apka_pg
+    user: apka_pg
+    region: singapore
+    plan: basic-256mb
+    postgresMajorVersion: '16'
+    # Reachable only from Render services in this account, not from the internet.
+    ipAllowList: []

@@ -1,0 +1,6 @@
+node_modules/
+dist/
+package-lock.json
+docs/prototype.html
+CLAUDE.md
+e2e/screenshots/

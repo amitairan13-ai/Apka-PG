@@ -1,0 +1,35 @@
+{
+  "name": "apka-pg",
+  "version": "0.1.0",
+  "description": "Apka PG — monthly PG & hostel management",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start": "node apps/api/src/server.js",
+    "dev:api": "node --watch apps/api/src/server.js",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
+    "migrate": "node apps/api/src/db/migrate-cli.js",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "node --test --test-concurrency=1 \"apps/api/test/*.test.js\"",
+    "e2e": "node --test \"e2e/*.test.js\"",
+    "check": "npm run lint && npm run format:check && npm run build && npm test && npm run e2e"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.1.0",
+    "globals": "^17.15.0",
+    "playwright": "1.63.0",
+    "prettier": "^3.10.2"
+  }
+}

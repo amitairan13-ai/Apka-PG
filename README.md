@@ -1,0 +1,53 @@
+# Apka PG
+
+Monthly PG & hostel management for owners in India. Project brief: [`CLAUDE.md`](CLAUDE.md).
+Clickable design: [`docs/prototype.html`](docs/prototype.html). Stack and rules: [`docs/decisions.md`](docs/decisions.md).
+
+## Status
+
+**Milestone 0 — skeleton.** Server, database migrations, web app shell, tests and CI. No PG features yet.
+
+## Run it on your computer
+
+You need Node 22 and PostgreSQL 16.
+
+```bash
+cp .env.example .env          # then edit DATABASE_URL and JWT_SECRET
+createdb apka_pg_dev
+npm install
+npm run build                 # builds the web app
+npm start                     # http://localhost:3000
+```
+
+For live editing, run `npm run dev:api` and `npm run dev:web` (then open http://localhost:5173).
+
+## Checks
+
+| Command                | What it does                                              |
+| ---------------------- | --------------------------------------------------------- |
+| `npm test`             | API tests, each on its own throw-away PostgreSQL database |
+| `npm run e2e`          | Real browser at phone (390 px) and laptop width           |
+| `npm run lint`         | Code mistakes                                             |
+| `npm run format:check` | Code layout                                               |
+| `npm run check`        | All of the above, in order                                |
+
+Tests need `TEST_DATABASE_ADMIN_URL` (default `postgres://postgres:postgres@localhost:5432/postgres`).
+
+## Layout
+
+```
+apps/api/     Node 22 + Express 5 server (src/), tests (test/)
+apps/web/     Preact + Vite web app
+db/migrations numbered SQL files — add new ones, never edit old ones
+e2e/          browser tests
+docs/         prototype and decisions
+```
+
+## Deploy (staging on Render)
+
+1. Render → **New → Blueprint** → choose this repo. It reads `render.yaml` and creates
+   `apka-pg-staging` (web, Singapore) and `apka-pg-staging-db` (PostgreSQL 16).
+2. `JWT_SECRET` and `DATABASE_URL` are filled in by Render. Nothing to paste.
+3. Every merge to `main` deploys after GitHub CI passes. Migrations run when the server starts.
+
+Cost on Render: web service Starter + PostgreSQL Basic-256MB (check Render's current prices).

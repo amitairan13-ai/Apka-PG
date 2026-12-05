@@ -1,0 +1,121 @@
+// The Express app. Built by a function (not at import time) so tests can create one per test
+// with their own throw-away database.
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import helmet from 'helmet';
+import { AppError } from './http/errors.js';
+
+export const VERSION = '0.1.0';
+const DEFAULT_WEB_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
+const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+function withTimeout(promise, ms, label) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * @param {{ pool: import('pg').Pool, config: ReturnType<import('./config.js').loadConfig>, logger: any }} deps
+ */
+export function createApp({ pool, config, logger }) {
+  const app = express();
+  app.set('trust proxy', 1); // behind Render's proxy: req.ip is the real visitor
+  app.set('etag', false);
+
+  // Request id: ties together every log line for one request.
+  app.use((req, res, next) => {
+    const given = req.get('x-request-id');
+    req.id = given && SAFE_REQUEST_ID.test(given) ? given : randomUUID();
+    res.set('X-Request-Id', req.id);
+    const started = process.hrtime.bigint();
+    res.on('finish', () => {
+      if (req.path === '/api/health') return;
+      const ms = Number(process.hrtime.bigint() - started) / 1e6;
+      logger.info('request', { id: req.id, method: req.method, path: req.path, status: res.statusCode, ms });
+    });
+    next();
+  });
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: { 'img-src': ["'self'", 'data:', 'blob:'], 'connect-src': ["'self'"] },
+      },
+    }),
+  );
+
+  // ── API ──────────────────────────────────────────────────────────────
+  const api = express.Router();
+  api.use(express.json({ limit: '100kb', strict: true }));
+  api.use((_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+
+  api.get('/health', async (_req, res) => {
+    let db = 'ok';
+    try {
+      await withTimeout(pool.query('SELECT 1'), 2000, 'database check');
+    } catch (err) {
+      db = 'down';
+      logger.warn('health check: database not reachable', { err: err.message });
+    }
+    res.status(db === 'ok' ? 200 : 503).json({ ok: db === 'ok', db, version: VERSION });
+  });
+
+  api.use((req, _res, next) =>
+    next(new AppError(404, 'NOT_FOUND', `No such API route: ${req.method} ${req.path}`)),
+  );
+  app.use('/api', api);
+
+  // ── Web app (built Preact files) ─────────────────────────────────────
+  const webDist = config.webDist || DEFAULT_WEB_DIST;
+  if (existsSync(path.join(webDist, 'index.html'))) {
+    app.use('/assets', express.static(path.join(webDist, 'assets'), { immutable: true, maxAge: '365d' }));
+    // A missing file under /assets is a plain 404 (never the app page, never an error).
+    app.use('/assets', (_req, _res, next) => next(new AppError(404, 'NOT_FOUND', 'File not found')));
+    app.use(express.static(webDist, { index: false, maxAge: '1h' }));
+    app.get('/{*path}', (req, res, next) => {
+      if (!req.accepts('html')) return next();
+      res.set('Cache-Control', 'no-cache');
+      res.sendFile(path.join(webDist, 'index.html'));
+    });
+  } else {
+    app.get('/', (_req, res) =>
+      res.type('text').send('Apka PG API is running. Build the web app with: npm run build'),
+    );
+  }
+
+  app.use((_req, _res, next) => next(new AppError(404, 'NOT_FOUND', 'Page not found')));
+
+  // ── One place that turns every error into a clean JSON answer ────────
+  app.use((err, req, res, _next) => {
+    let status = 500;
+    let body = { error: 'Something went wrong. Please try again.', code: 'INTERNAL' };
+    if (err instanceof AppError) {
+      status = err.status;
+      body = { error: err.message, code: err.code, ...(err.details ? { details: err.details } : {}) };
+    } else if (err?.type === 'entity.parse.failed') {
+      status = 400;
+      body = { error: 'The request body is not valid JSON', code: 'BAD_JSON' };
+    } else if (err?.type === 'entity.too.large') {
+      status = 413;
+      body = { error: 'The request is too large', code: 'TOO_LARGE' };
+    } else if (err?.status >= 400 && err.status < 500 && err.expose) {
+      status = err.status;
+      body = { error: err.message, code: 'BAD_REQUEST' };
+    }
+    if (status >= 500)
+      logger.error('request failed', { id: req.id, method: req.method, path: req.path, err });
+    if (res.headersSent) return res.end();
+    res.status(status).json({ ...body, request_id: req.id });
+  });
+
+  return app;
+}

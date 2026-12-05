@@ -1,0 +1,70 @@
+// Starts Apka PG: check settings → connect → migrate → listen. Shuts down cleanly on SIGTERM
+// (Render sends it on every deploy) so no request is cut off half-way.
+import { existsSync } from 'node:fs';
+import { createApp } from './app.js';
+import { ConfigError, loadConfig } from './config.js';
+import { createLogger } from './logger.js';
+import { migrate } from './db/migrate.js';
+import { createPool } from './db/pool.js';
+
+const logger = createLogger({ silent: process.env.NODE_ENV === 'test' && !process.env.LOG_IN_TESTS });
+
+// An unknown crash leaves the process in an unknown state: log it and exit, Render restarts us.
+process.on('uncaughtException', (err) => {
+  logger.error('uncaught exception — exiting', { err });
+  process.exit(1);
+});
+process.on('unhandledRejection', (err) => {
+  logger.error('unhandled promise rejection — exiting', { err });
+  process.exit(1);
+});
+
+async function main() {
+  if (existsSync('.env') && process.env.NODE_ENV !== 'production') process.loadEnvFile('.env');
+  let config;
+  try {
+    config = loadConfig();
+  } catch (err) {
+    if (err instanceof ConfigError) {
+      logger.error(err.message);
+      process.exit(1);
+    }
+    throw err;
+  }
+
+  const pool = createPool(config, logger);
+  await migrate(pool, { logger });
+
+  const app = createApp({ pool, config, logger });
+  const server = app.listen(config.port, () =>
+    logger.info('Apka PG started', { port: config.port, env: config.env }),
+  );
+  server.requestTimeout = 30_000;
+  server.headersTimeout = 20_000;
+  server.keepAliveTimeout = 65_000; // longer than the proxy's, avoids random 502s
+
+  let stopping = false;
+  const stop = (signal) => {
+    if (stopping) return;
+    stopping = true;
+    logger.info('shutting down', { signal });
+    const force = setTimeout(() => {
+      logger.warn('forced exit after 10 s');
+      process.exit(1);
+    }, 10_000);
+    force.unref();
+    server.close(async () => {
+      await pool.end().catch(() => {});
+      logger.info('stopped');
+      process.exit(0);
+    });
+    server.closeIdleConnections?.();
+  };
+  process.on('SIGTERM', () => stop('SIGTERM'));
+  process.on('SIGINT', () => stop('SIGINT'));
+}
+
+main().catch((err) => {
+  logger.error('startup failed', { err });
+  process.exit(1);
+});
