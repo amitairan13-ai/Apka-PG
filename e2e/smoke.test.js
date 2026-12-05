@@ -1417,3 +1417,156 @@ test('dues, desk, expenses, reports, activity and Home: the whole day of a PG ow
   await Promise.all([context.close(), c.context.close(), lap.context.close()]);
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });
+
+test('every screen at 390 px, light and dark: no sideways scroll, no accessibility problems, no errors; renew and undo', async () => {
+  const { context, page, problems } = await open(PHONE, { colorScheme: 'light' });
+  await signUp(page, { name: 'Sunita Rao', pg: 'Every Screen PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](`${base}/api/properties/${pid}${p}`, { data });
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const now = new Date(Date.now() + 330 * 60_000);
+  const today = now.toISOString().slice(0, 10);
+  const ago = (n) => new Date(now.getTime() - n * 864e5).toISOString().slice(0, 10);
+  const ahead = (n) => new Date(now.getTime() + n * 864e5).toISOString().slice(0, 10);
+  await page.request.patch(`${base}/api/properties/${pid}`, {
+    data: { first_bill_month: today.slice(0, 7) },
+  });
+  const floor = await api('post', '/floors', { name: 'First floor' });
+  const room = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['101', '102'],
+    sharing: 2,
+    ac: true,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 900000,
+    elec_mode: 'none',
+  });
+  const beds = room.rooms.flatMap((r) => r.beds.map((b) => b.id));
+  const yearly = await api('post', '/tenants', {
+    name: 'Arjun Nair',
+    mobile: '9845055555',
+    move_in: ago(330),
+    bed_id: beds[0],
+    agreement_type: 'yearly',
+    deposit_agreed: 1800000,
+  });
+  const leaver = await api('post', '/tenants', {
+    name: 'Divya Menon',
+    mobile: '9845066666',
+    move_in: ago(20),
+    bed_id: beds[1],
+  });
+  await api('post', '/tenants', {
+    name: 'Kiran Das',
+    mobile: '9845077777',
+    move_in: ahead(12),
+    bed_id: beds[2],
+  });
+  await api('post', `/billing/${today.slice(0, 7)}/generate`, {});
+  const pay = await api('post', `/tenants/${yearly.id}/entries`, {
+    type: 'payment',
+    amount: 500000,
+    mode: 'cash',
+    date: today,
+    idempotency_key: 'e2e-sweep-payment-0001',
+  });
+  await api('post', '/expenses', {
+    date: today,
+    category: 'internet',
+    amount: 150000,
+    idempotency_key: 'e2e-sweep-expense-01',
+  });
+  await api('post', '/complaints', { category: 'wifi', description: 'Wi-Fi drops every evening' });
+  await api('post', '/visitors', { name: 'Rohan (friend)' });
+  await api('post', '/notices', { text: 'Rent is due by the 5th.' });
+  const inv = (await api('get', `/billing/${today.slice(0, 7)}`)).bills[0].id;
+  const dv = await api('get', `/tenants/${leaver.id}`);
+  const st = await api('post', `/tenants/${leaver.id}/settlement`, {
+    version: dv.version,
+    move_out: today,
+    checklist: { inspected: true, keys: true, belongings: true },
+  });
+
+  // Renew the fixed-term agreement from the tenant page.
+  await page.goto(`${base}/tenants/${yearly.id}`);
+  await heading(page, 'Arjun Nair').waitFor();
+  await page.getByRole('button', { name: 'Renew agreement' }).click();
+  const af = page.getByRole('form', { name: 'Agreement' });
+  await af.getByLabel('Months').fill('11');
+  await af.getByText('Signed by the tenant').click();
+  await af.getByRole('button', { name: 'Save agreement' }).click();
+  await page.getByText('Agreement saved').waitFor();
+
+  // Undo the settlement (owner, with a reason): Divya is back in her bed.
+  await page.goto(`${base}/settlements/${st.id}`);
+  await heading(page, 'Settlement: Divya Menon').waitFor();
+  await page.getByRole('button', { name: 'Undo this settlement' }).click();
+  await page.getByLabel('Reason').fill('Settled the wrong tenant');
+  await page.getByRole('button', { name: 'Yes, undo' }).click();
+  await page.getByText(/This settlement was undone on/).waitFor();
+  await shot(page, 'phone-settlement-undone.png');
+  await page.goto(`${base}/beds`);
+  await page.getByRole('button', { name: /^Bed 101-2, Occupied/ }).waitFor();
+
+  const paths = [
+    '/',
+    '/beds',
+    '/tenants',
+    '/tenants/new',
+    `/tenants/${yearly.id}`,
+    `/tenants/${yearly.id}/edit`,
+    `/tenants/${yearly.id}/shift`,
+    `/tenants/${leaver.id}/move-out`,
+    '/tenants/import',
+    '/payments',
+    '/payments/new',
+    `/receipts/${pay.id}`,
+    '/deposits',
+    '/billing',
+    `/invoices/${inv}`,
+    '/dues',
+    '/move-out',
+    `/settlements/${st.id}`,
+    '/desk',
+    '/expenses',
+    '/reports',
+    '/activity',
+    '/settings',
+    `/settings/pgs/${pid}`,
+    '/settings/staff/new',
+    '/settings/rooms',
+    '/settings/rooms/new',
+    '/account',
+    '/more',
+  ];
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const p of paths) {
+      await page.goto(base + p);
+      await page.locator('h1').first().waitFor();
+      await page
+        .getByText('Loading…')
+        .first()
+        .waitFor({ state: 'detached', timeout: 10_000 })
+        .catch(() => {});
+      assert.equal(
+        await page
+          .getByRole('alert')
+          .filter({ hasText: /went wrong|not found/i })
+          .count(),
+        0,
+        `${p}: error shown`,
+      );
+      await noSidewaysScroll(page, `${scheme} ${p}`);
+      await noA11yProblems(page, `${scheme} ${p}`);
+    }
+  }
+  assert.deepEqual(problems, [], 'no console errors on any screen');
+  await context.close();
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});

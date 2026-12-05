@@ -33,6 +33,14 @@ Clickable design: [`docs/prototype.html`](docs/prototype.html). Stack and rules:
   charge that can be waived with a reason, damages), deposit pays the dues first and the rest is
   refunded, a 3-item checklist, a printable statement with a private WhatsApp link, and undo by the
   owner with a reason.
+- **Milestone 7 — daily running:** dues list oldest-first with a WhatsApp reminder (with your UPI ID)
+  and "reminded" recorded, pending paperwork (KYC, police verification, agreement), front desk
+  (complaints open → in progress → resolved, visitor in/out, notice board), expenses by category
+  (void with a reason, never deleted), reports (billed vs collected for 6 months, profit and loss,
+  collection by mode, occupancy by room type), activity log, and a live summary on Home.
+- **Milestone 8 — ready for production:** browser tests of every flow, every screen checked at
+  390 px in light and dark mode, a tested backup and restore (`npm run backup` / `npm run restore`),
+  and a production service on Render that only deploys when you press the button.
 
 ## Run it on your computer
 
@@ -50,13 +58,15 @@ For live editing, run `npm run dev:api` and `npm run dev:web` (then open http://
 
 ## Checks
 
-| Command                | What it does                                              |
-| ---------------------- | --------------------------------------------------------- |
-| `npm test`             | API tests, each on its own throw-away PostgreSQL database |
-| `npm run e2e`          | Real browser at phone (390 px) and laptop width           |
-| `npm run lint`         | Code mistakes                                             |
-| `npm run format:check` | Code layout                                               |
-| `npm run check`        | All of the above, in order                                |
+| Command                | What it does                                                 |
+| ---------------------- | ------------------------------------------------------------ |
+| `npm test`             | API tests, each on its own throw-away PostgreSQL database    |
+| `npm run e2e`          | Real browser at phone (390 px) and laptop width              |
+| `npm run lint`         | Code mistakes                                                |
+| `npm run backup`       | Full copy of the database, with a fingerprint of the data    |
+| `npm run restore`      | Puts a copy into a new, empty database and proves it matches |
+| `npm run format:check` | Code layout                                                  |
+| `npm run check`        | All of the above, in order                                   |
 
 Tests need `TEST_DATABASE_ADMIN_URL` (default `postgres://postgres:postgres@localhost:5432/postgres`).
 
@@ -70,11 +80,49 @@ e2e/          browser tests
 docs/         prototype and decisions
 ```
 
-## Deploy (staging on Render)
+## Deploy on Render
 
-1. Render → **New → Blueprint** → choose this repo. It reads `render.yaml` and creates
-   `apka-pg-staging` (web, Singapore) and `apka-pg-staging-db` (PostgreSQL 16).
-2. `JWT_SECRET` and `DATABASE_URL` are filled in by Render. Nothing to paste.
-3. Every merge to `main` deploys after GitHub CI passes. Migrations run when the server starts.
+1. Render → **New → Blueprint** → choose this repo. It reads `render.yaml` and creates:
+   - `apka-pg-staging` + `apka-pg-staging-db`: deploys every merge to `main` after GitHub CI passes.
+   - `apka-pg-prod` + `apka-pg-prod-db`: **never deploys by itself.**
+2. `JWT_SECRET` and `DATABASE_URL` are filled in by Render. Nothing to paste. ID photos: fill the
+   four `R2_…` values in each service's Environment tab (or leave them empty to keep photos in the
+   database).
+3. Check the change on staging. Then: Render → `apka-pg-prod` → **Manual Deploy → Deploy latest
+   commit**. Migrations run when the server starts; a failing migration stops the start, and the
+   old version keeps running.
 
-Cost on Render: web service Starter + PostgreSQL Basic-256MB (check Render's current prices).
+Cost on Render: staging web Starter + PostgreSQL Basic-256MB; production web Standard + PostgreSQL
+Basic-1GB (check Render's current prices).
+
+## Backups
+
+- **Every day, automatically:** the paid Render PostgreSQL plan keeps backups with
+  point-in-time recovery (how many days back depends on your Render plan) (Render → `apka-pg-prod-db` → Recovery).
+- **Your own copy (weekly is good):** in Render → `apka-pg-prod-db` → Networking, allow your
+  computer's IP for a few minutes, copy the **External Database URL**, then on your computer:
+
+  ```bash
+  DATABASE_URL='<external url>' npm run backup
+  ```
+
+  It saves `backups/apka-pg-<date>.dump` and a `.json` fingerprint next to it. Keep both together,
+  somewhere other than Render (Google Drive, a pen drive). Remove your IP afterwards.
+
+- **Restore (and the drill):** create a NEW, empty database, then
+
+  ```bash
+  RESTORE_DATABASE_URL='<new empty database url>' npm run restore -- backups/apka-pg-<date>.dump
+  ```
+
+  It refuses any database that already has data, restores everything in one go, and checks every
+  table row by row against the fingerprint. `npm test` runs this drill on every change.
+
+## Go-live checklist
+
+- [ ] Merge the pull request into `main`; CI is green.
+- [ ] Render Blueprint applied; staging opens and `/api/health` says `ok`.
+- [ ] On staging: sign up, add a room, a tenant, a payment, make bills, settle a test move-out.
+- [ ] Production deployed by hand; sign up the real owner account on production.
+- [ ] (Optional) R2 values set for ID photos on production.
+- [ ] First `npm run backup` of production taken and restored once into a scratch database.

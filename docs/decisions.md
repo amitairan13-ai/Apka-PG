@@ -97,7 +97,7 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
 | Overdue           | Unpaid after due date + grace days. Opening dues (from before Apka PG) count as overdue at once. Bed map shows only overdue          | A bill made today shouldn't turn the bed red                                     |
 | Late fee          | Once per bill ever (unique in the database), only while overdue; a waived (reversed) late fee is never added again                   | Money rule 11                                                                    |
 | Rent changes      | "Change rent" from a month not yet billed; the tenant form can't change rent or move-in date once there are bills (database trigger) | Old bills keep the rent they were made with                                      |
-| Not yet           | Move-out settlement → Milestone 6 (done); reminders and dues list → Milestone 7                                                      |                                                                                  |
+| Not yet           | Move-out settlement → Milestone 6 (done); reminders and dues list → Milestone 7 (done)                                               |                                                                                  |
 
 ## 2026-12-05 — Milestone 6: notice, move-out settlement, agreements
 
@@ -114,3 +114,29 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
 | Back-dating      | Move-out day can be up to 60 days back, never in the future or before move-in                                                                                   | Amit's choice (option 4)                                         |
 | Agreements       | Monthly, or fixed term (start, months, signed or not); each change records the earlier terms in the audit log                                                   | Tenant data is sacred                                            |
 | Statement        | Printable, with a private WhatsApp link that shows no phone number or UTR; dates in India time                                                                  | Same as receipts and bills                                       |
+
+## 2026-12-06 — Milestone 7: dues & reminders, desk, expenses, reports, activity
+
+| Topic        | Decision                                                                                                                                  | Why                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Dues list    | Everyone who owes, oldest due first, with days late and "past grace"; worked out from the ledger, never stored                            | Money rules 1 and 10                          |
+| Reminders    | WhatsApp text with the first name, amount, bed and the PG's UPI ID; "reminded" is recorded (a second tap within a minute is the same one) | Who was chased, and when, is on record        |
+| Paperwork    | KYC, police verification and unsigned agreements of current tenants                                                                       | Brief §6                                      |
+| Complaints   | Open → in progress → resolved, never backwards; what was reported can't be edited; never deleted (database trigger)                       | Same "nothing silently changes" rule as money |
+| Visitors     | Signed in and out once; the entry can't be changed or deleted                                                                             | A log that can be trusted                     |
+| Notice board | Taking a notice down hides it; it stays in the database                                                                                   | Nothing is deleted                            |
+| Expenses     | Owner and manager only; a wrong one is voided with a reason and stays on the list; a repeat tap saves once                                | Brief §4 (caretakers can't); money rule 2     |
+| Reports      | Billed = bills not cancelled; collected = rent receipts not reversed; deposits shown apart; owner and manager only                        | Figures must match the statements             |
+| Chart        | One bar per month: collected out of billed, with the rupee figures printed next to it                                                     | One colour, readable in light, dark and print |
+| Activity log | Owner and manager; the owner also sees account-wide entries (staff, sign-ins); pages of 100; only safe fields shown                       | Money rule 16 without showing ids or secrets  |
+| Caretakers   | See dues, reminders and the desk; not expenses, reports or the activity log                                                               | Brief §4                                      |
+
+## 2026-12-06 — Milestone 8: tests of every flow, backups, production
+
+| Topic         | Decision                                                                                                                         | Why                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Screen sweep  | Every screen opened at 390 px in light and dark mode: no sideways scroll, no accessibility problems, no console or server errors | Definition of done, checked on every change |
+| Backups       | Render's own daily backups, plus `npm run backup`: pg_dump plus a fingerprint (rows and a content hash of every table)           | Money rule 17                               |
+| Restore       | Only into a new, empty database; all-or-nothing; then every table is compared with the fingerprint                               | A restore can never overwrite live data     |
+| Restore drill | Runs in `npm test` on every change: data → backup → restore → identical, rules still enforced, app signs in on the copy          | "A tested restore", every time, not once    |
+| Production    | Separate Render service and database; deploys only when the owner presses Manual Deploy, after staging                           | Nothing reaches tenants untested            |

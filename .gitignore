@@ -7,3 +7,6 @@ coverage/
 *.log
 .DS_Store
 e2e/screenshots/
+backups/
+*.dump
+*.dump.json
