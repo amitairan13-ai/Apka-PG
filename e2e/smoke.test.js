@@ -1816,6 +1816,54 @@ test('team & All PGs & founder: copy settings, All PGs, invite on WhatsApp, join
   await f.page.getByRole('button', { name: 'Paying' }).click();
   await f.page.getByText('Plan: Paying').waitFor();
 
+  // Subscription: price, a payment moves "paid until" forward; the owner sees it.
+  await f.page.getByLabel('Price per month').fill('999');
+  await f.page.getByRole('button', { name: 'Save price' }).click();
+  await f.page.getByText('Price saved').waitFor();
+  await f.page.getByLabel('Amount').fill('2997');
+  await f.page.getByLabel('For').selectOption('3');
+  await f.page.getByLabel('Reference').fill('UTR998877');
+  await f.page.getByRole('button', { name: 'Save payment' }).click();
+  await f.page.getByText(/Payment saved\. Paid until/).waitFor();
+  await f.page.getByText(/₹2,997 · UPI · 3 months · UTR998877/).waitFor();
+  await noA11yProblems(f.page, 'founder subscription');
+  await shot(f.page, 'laptop-founder-subscription.png');
+
+  // Notices: one message shows at the top of every customer's app; each person can hide it.
+  await f.page.getByRole('link', { name: 'Notices' }).click();
+  await heading(f.page, 'Notices').waitFor();
+  await f.page.getByLabel('Title').fill('Sunday maintenance');
+  await f.page.getByLabel('Message').fill('The app is down 2–3 am on Sunday. Your data is safe.');
+  await f.page.getByRole('button', { name: 'Show to every customer' }).click();
+  await f.page.getByText('Notice is showing to every customer').waitFor();
+  await noA11yProblems(f.page, 'founder notices');
+  await page.goto(base + '/');
+  await page.getByText('Sunday maintenance').waitFor();
+  await noA11yProblems(page, 'announcement banner');
+  await f.page.getByRole('button', { name: 'Take down now' }).first().click();
+  await f.page.getByText('Taken down').waitFor();
+
+  // People: everyone who signs in, across all customers.
+  await f.page.getByRole('link', { name: 'People' }).click();
+  await heading(f.page, 'People').waitFor();
+  await f.page.getByLabel('Find a person').fill(ownerMobile.slice(-6));
+  await f.page.getByRole('button', { name: 'Search' }).click();
+  await f.page.getByRole('cell', { name: /Rose PG/ }).waitFor();
+  await noA11yProblems(f.page, 'founder people');
+  await shot(f.page, 'laptop-founder-people.png');
+
+  // A forgotten password: the founder sets a new one; the owner is signed out and uses it.
+  await f.page.getByRole('link', { name: /Rose PG/ }).click();
+  await heading(f.page, 'Rose PG').waitFor();
+  await f.page.getByRole('button', { name: 'Set a new password' }).first().click();
+  await f.page.getByLabel(/New password for/).fill('Reset#Pass2026');
+  await f.page.getByRole('button', { name: 'Set password' }).click();
+  await f.page.getByText(/New password set for/).waitFor();
+  await page.goto(base + '/');
+  await heading(page, 'Sign in').waitFor();
+  await signIn(page, ownerMobile, 'Reset#Pass2026');
+  await page.getByText('Rose PG').first().waitFor();
+
   for (const p of [problems, f.problems]) assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), f.context.close()]);
 });
@@ -1896,7 +1944,10 @@ test('phones & problems: foreign tenant number with its country, second number, 
   await f.page.goto(base + '/founder');
   await f.page.getByLabel('Search').fill(ownerMobile.slice(-6));
   await f.page.getByRole('link', { name: /Lotus PG/ }).click();
-  await f.page.getByText(/also \+1 415 555 2671/).waitFor();
+  await f.page
+    .getByText(/also \+1 415 555 2671/)
+    .first()
+    .waitFor();
 
   for (const p of [problems, f.problems]) assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), other.context.close(), f.context.close()]);

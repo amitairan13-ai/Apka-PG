@@ -44,6 +44,7 @@ export function userFromSession(s) {
     businessName: s.business_name,
     plan: s.plan,
     trialEndsAt: s.trial_ends_at,
+    paidUntil: s.paid_until,
     sessionId: s.session_id,
     access: s.access || [],
   };

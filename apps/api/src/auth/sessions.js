@@ -32,7 +32,7 @@ export async function findSession(pool, token) {
   const { rows } = await pool.query(
     `SELECT s.id AS session_id, s.last_seen_at, s.created_at AS session_created,
             u.id, u.account_id, u.name, u.mobile, u.alt_mobile, u.role,
-            a.business_name, a.plan, a.trial_ends_at,
+            a.business_name, a.plan, a.trial_ends_at, to_char(a.paid_until, 'YYYY-MM-DD') AS paid_until,
             -- Access is read fresh on every request, so a change applies at the person's next tap.
             (SELECT coalesce(json_agg(json_build_object('property_id', pa.property_id, 'role', pa.role,
                                                         'permissions', pa.permissions)), '[]'::json)
