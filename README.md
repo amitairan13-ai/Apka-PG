@@ -80,6 +80,32 @@ e2e/          browser tests
 docs/         prototype and decisions
 ```
 
+## Deploy on Railway
+
+`railway.json` holds the build, start and health-check settings, so Railway needs only these
+clicks:
+
+1. Railway → **New Project → Deploy from GitHub repo** → choose `Apka-PG`. In the service's
+   **Settings → Source**, set the branch to `main`, and turn on **Wait for CI** so a change deploys
+   only after the GitHub checks pass.
+2. In the same project: **+ New → Database → PostgreSQL**.
+3. App service → **Variables**, add:
+   - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}` (Railway fills in the real address; it uses
+     Railway's private network, so no SSL setting is needed)
+   - `JWT_SECRET` = `${{secret(64)}}` (Railway generates a random secret; never type your own)
+   - `NODE_ENV` = `production`
+   - Optional, for ID photos: the four `R2_…` values (all four or none).
+4. App service → **Settings → Networking → Generate Domain**. Open it: `/api/health` should say
+   `ok`. Migrations run each time the server starts; if one fails, the new version doesn't start
+   and the old one keeps running.
+
+Cost: the Hobby plan includes $5 of usage a month; one small app plus PostgreSQL usually costs
+a little more than that. Railway → **Usage** shows the live figure.
+
+**Backups on Railway:** turn on scheduled backups for the Postgres volume (Postgres service →
+**Backups**) if your plan offers them. Your own copy works the same as below: use the Postgres
+service's `DATABASE_PUBLIC_URL` (Variables tab) as `DATABASE_URL` for `npm run backup`.
+
 ## Deploy on Render
 
 1. Render → **New → Blueprint** → choose this repo. It reads `render.yaml` and creates:
@@ -121,7 +147,7 @@ Basic-1GB (check Render's current prices).
 ## Go-live checklist
 
 - [ ] Merge the pull request into `main`; CI is green.
-- [ ] Render Blueprint applied; staging opens and `/api/health` says `ok`.
+- [ ] Railway (or Render) set up; the app opens and `/api/health` says `ok`.
 - [ ] On staging: sign up, add a room, a tenant, a payment, make bills, settle a test move-out.
 - [ ] Production deployed by hand; sign up the real owner account on production.
 - [ ] (Optional) R2 values set for ID photos on production.

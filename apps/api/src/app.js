@@ -38,7 +38,7 @@ function withTimeout(promise, ms, label) {
  */
 export function createApp({ pool, config, logger, storage = createStorage(config) }) {
   const app = express();
-  app.set('trust proxy', 1); // behind Render's proxy: req.ip is the real visitor
+  app.set('trust proxy', 1); // behind the host's proxy (Railway or Render): req.ip is the real visitor
   app.set('etag', false);
 
   // Request id: ties together every log line for one request.
