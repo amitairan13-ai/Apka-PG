@@ -1848,21 +1848,30 @@ test('team & All PGs & founder: copy settings, All PGs, invite on WhatsApp, join
   await heading(f.page, 'People').waitFor();
   await f.page.getByLabel('Find a person').fill(ownerMobile.slice(-6));
   await f.page.getByRole('button', { name: 'Search' }).click();
-  await f.page.getByRole('cell', { name: /Rose PG/ }).waitFor();
+  // Rose PG has two people: the owner and the staff member invited above.
+  await f.page.getByRole('cell', { name: 'Asha Owner' }).waitFor();
+  await f.page
+    .getByRole('cell', { name: /Rose PG/ })
+    .first()
+    .waitFor();
   await noA11yProblems(f.page, 'founder people');
   await shot(f.page, 'laptop-founder-people.png');
 
   // A forgotten password: the founder sets a new one; the owner is signed out and uses it.
-  await f.page.getByRole('link', { name: /Rose PG/ }).click();
+  await f.page
+    .getByRole('link', { name: /Rose PG/ })
+    .first()
+    .click();
   await heading(f.page, 'Rose PG').waitFor();
   await f.page.getByRole('button', { name: 'Set a new password' }).first().click();
   await f.page.getByLabel(/New password for/).fill('Reset#Pass2026');
   await f.page.getByRole('button', { name: 'Set password' }).click();
-  await f.page.getByText(/New password set for/).waitFor();
+  await f.page.getByText(/they are signed out everywhere/).waitFor();
+  await f.page.getByText('New password set for Asha Owner', { exact: true }).waitFor(); // in Changes
   await page.goto(base + '/');
   await heading(page, 'Sign in').waitFor();
   await signIn(page, ownerMobile, 'Reset#Pass2026');
-  await page.getByText('Rose PG').first().waitFor();
+  await page.getByRole('heading', { name: /^(Rose|Lily) PG$/ }).waitFor(); // signed in with the new one
 
   for (const p of [problems, f.problems]) assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), f.context.close()]);
