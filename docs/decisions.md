@@ -152,3 +152,14 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
 | PG facilities    | Fixed list (laundry, Wi-Fi, meals, cleaning, power backup, RO water, parking, …) + free note (300 chars), set on the PG                          | Laundry or Wi-Fi is for everyone, not one room        |
 | Lists checked    | The database, the server and the screens use the same lists; a test keeps them equal                                                             | A wrong value can never be stored                     |
 | Bed map          | "Must have" filter by amenity; each room card lists its amenities                                                                                | Find a room matching what a tenant asks for           |
+
+## 2026-12-06 — Speed and installing the app
+
+| Topic              | Decision                                                                                                           | Why                                                        |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| Region             | All services and databases in Southeast Asia (Singapore), each app in the same region as its database              | Users are in India; the server itself answers in < 30 ms   |
+| Compression        | Every text answer over 1 KB is gzip-compressed                                                                     | Lists of 50–100 KB shrink several times on 4G              |
+| Service worker     | Keeps only the app's own files; network first for the page (4 s), saved copy if offline; `/api` never stored       | Fast start, installable, no money or tenant data on device |
+| Screens seen again | Shown at once from memory while a fresh copy loads; all copies forgotten on any save, sign-in or sign-out          | Instant back-navigation without ever acting on old figures |
+| Install            | "Install the app" on Your account: Android home screen, Windows/Mac app window (Chrome/Edge)                       | Android and computer apps without a store, today           |
+| Play Store / .exe  | Next step: Play Store app wrapping the same app (TWA) once a domain is chosen; a Windows .exe only if still needed | One codebase, every update reaches all devices at once     |

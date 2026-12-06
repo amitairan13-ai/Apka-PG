@@ -1,5 +1,6 @@
 // "Your account": who you are, change password, sign out here or everywhere.
 import { api } from '../api.js';
+import { useInstall } from '../install.js';
 import { ConfirmButton, FormError, PasswordField, Submit, useForm } from '../forms.jsx';
 import { signOut, useSession } from '../session.js';
 import { toast } from '../toast.jsx';
@@ -35,6 +36,8 @@ export function Account() {
           <dd>{s.profile.account.business_name}</dd>
         </div>
       </dl>
+
+      <InstallApp />
 
       <h2>Change password</h2>
       <form
@@ -89,5 +92,35 @@ export function Account() {
         </ConfirmButton>
       </div>
     </>
+  );
+}
+
+/** Phone: adds Apka PG to the home screen. Computer (Chrome/Edge): an app with its own window. */
+function InstallApp() {
+  const i = useInstall();
+  if (i.installed) return null;
+  return (
+    <section aria-labelledby="install-h">
+      <h2 id="install-h">Install the app</h2>
+      {i.can ? (
+        <>
+          <p class="mut">Opens straight from your home screen or desktop, full screen, and starts faster.</p>
+          <button
+            type="button"
+            class="btn"
+            onClick={async () => {
+              if (await i.install()) toast('Apka PG installed');
+            }}
+          >
+            Install Apka PG
+          </button>
+        </>
+      ) : (
+        <p class="mut">
+          Android: in Chrome, tap ⋮ → Add to Home screen. iPhone: in Safari, tap Share → Add to Home Screen.
+          Computer: in Chrome or Edge, click the install icon at the right of the address bar.
+        </p>
+      )}
+    </section>
   );
 }

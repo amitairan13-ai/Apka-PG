@@ -39,3 +39,17 @@ test('DATABASE_SSL accepts only true/false', () => {
   assert.equal(loadConfig({ ...ok, DATABASE_SSL: 'true' }).databaseSsl, true);
   assert.throws(() => loadConfig({ ...ok, DATABASE_SSL: 'yes' }), ConfigError);
 });
+
+test('a wrong DATABASE_URL says what is wrong, never the password', () => {
+  assert.throws(() => loadConfig({ ...ok, DATABASE_URL: '' }), /empty\. On Railway/);
+  assert.throws(() => loadConfig({ ...ok, DATABASE_URL: '${{Postgres.DATABASE_URL}}' }), /not filled in/);
+  assert.throws(
+    () => loadConfig({ ...ok, DATABASE_URL: 'http://user:secret99@host/db' }),
+    (e) => /starts with "http:\/…"/.test(e.message) && !e.message.includes('secret99'),
+  );
+  // Spaces or quotes around a pasted address are tidied, not an error.
+  assert.equal(
+    loadConfig({ ...ok, DATABASE_URL: ' "postgres://u:p@h/db" ' }).databaseUrl,
+    'postgres://u:p@h/db',
+  );
+});

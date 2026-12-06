@@ -346,6 +346,40 @@ test('installable: manifest and icons are served', async () => {
     assert.equal(r.status, 200, icon.src);
   }
   assert.equal((await fetch(base + '/apple-touch-icon.png')).status, 200);
+
+  // The service worker starts, keeps the app's own files, and never keeps money or tenant data.
+  const { context, page } = await open(PHONE);
+  await signUp(page, { name: 'Kiran Rao', pg: 'Fast Stay PG' });
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await page.reload();
+  await heading(page, 'Fast Stay PG').waitFor();
+  await page.goto(base + '/account');
+  await heading(page, 'Your account').waitFor();
+  await page.getByRole('heading', { name: 'Install the app' }).waitFor();
+  const kept = await page.evaluate(async () => {
+    const out = [];
+    const store = globalThis.caches;
+    for (const name of await store.keys())
+      for (const req of await (await store.open(name)).keys()) out.push(new URL(req.url).pathname);
+    return out;
+  });
+  assert.ok(kept.includes('/'), 'the app page is kept for a fast start');
+  assert.ok(
+    kept.some((p) => p.startsWith('/assets/')),
+    'scripts and styles are kept',
+  );
+  assert.deepEqual(
+    kept.filter((p) => p.startsWith('/api')),
+    [],
+    'no money or tenant data on the device',
+  );
+
+  // Offline: the app still opens (and says it is offline) instead of a browser error page.
+  await context.setOffline(true);
+  await page.goto(base + '/');
+  await page.locator('#app').waitFor();
+  await context.setOffline(false);
+  await context.close();
 });
 
 test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only look', async () => {

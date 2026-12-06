@@ -13,7 +13,21 @@ const schema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     DATABASE_URL: z
       .string({ error: 'DATABASE_URL is required (the PostgreSQL connection address)' })
-      .regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must start with postgres:// or postgresql://'),
+      // Pasted values often come with spaces or quotes around them.
+      .transform((v) => v.trim().replace(/^(['"])(.*)\1$/, '$2'))
+      .superRefine((v, ctx) => {
+        if (/^postgres(ql)?:\/\//.test(v)) return;
+        ctx.addIssue({
+          code: 'custom',
+          message:
+            v === ''
+              ? 'DATABASE_URL is empty. On Railway, a ${{…}} reference that names no database becomes empty: set it with Add Reference → your database → DATABASE_URL'
+              : v.includes('${{')
+                ? 'DATABASE_URL still holds a ${{…}} reference that was not filled in. Check the database name in it'
+                : // Only the first few letters, never the address itself (it holds the password).
+                  `DATABASE_URL must start with postgres:// or postgresql:// (it starts with "${v.slice(0, 6).replace(/[^a-z:/]/gi, '?')}…")`,
+        });
+      }),
     DATABASE_SSL: boolText,
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
     JWT_SECRET: z
