@@ -391,6 +391,8 @@ export function duesRoutes({ pool }) {
       food: 'Food',
       laundry: 'Laundry',
       parking: 'Parking',
+      wifi: 'Wi-Fi',
+      service: 'Other services',
       elec: 'Electricity',
       disc: 'Discounts',
       gst: 'GST',

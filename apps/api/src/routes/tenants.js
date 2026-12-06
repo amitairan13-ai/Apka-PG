@@ -14,6 +14,7 @@ import { addEntries, balanceOf, balances, duesStates, lockTenant } from '../ledg
 import { paise, text } from '../schemas.js';
 import { checkModeReference, modeField, referenceField } from './money.js';
 import { lockInUntil } from '../settlement.js';
+import { tenantServices } from './services.js';
 import { createSchema, date, editSchema, maskId, resolveTenant } from '../tenantRules.js';
 
 const TABS = {
@@ -100,9 +101,6 @@ const tenantCols = [
   'agreement_start',
   'agreement_end',
   'agreement_signed',
-  'food_charge',
-  'laundry_charge',
-  'parking_charge',
   'monthly_discount',
   'deposit_agreed',
 ];
@@ -199,6 +197,7 @@ export async function tenantDetail(db, t) {
     rent_history: rents.rows,
     files: files.rows,
     lock_in_until: lockInUntil(t),
+    services: await tenantServices(db, t),
     settlement_id: settled[0]?.id ?? null,
   };
 }

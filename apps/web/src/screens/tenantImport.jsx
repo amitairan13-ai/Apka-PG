@@ -53,7 +53,7 @@ const TEMPLATE = [
     'Kochi',
     'Aadhaar',
     '1234 5678 9012',
-    '3000',
+    '',
     '',
     '',
   ],
@@ -157,6 +157,12 @@ function ImportInner({ pg }) {
         </li>
         <li>
           <span>Save it as Excel (.xlsx) or CSV, then choose the file below.</span>
+        </li>
+        <li>
+          <span>
+            Food, Laundry and Parking: leave empty, and the tenant follows the PG (Settings → Services). Fill
+            one in only for a tenant who pays differently (0 = doesn’t take it).
+          </span>
         </li>
         <li>
           <span>Check the preview, then import.</span>

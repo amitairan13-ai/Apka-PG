@@ -11,7 +11,7 @@ import {
   shortNoticeCharge,
 } from '../src/billing.js';
 import { addDays, addMonths, todayIndia } from '../src/dates.js';
-import { agent, newMobile, PASSWORD, signUpOwner, startTestApp } from './helpers.js';
+import { agent, newMobile, PASSWORD, signUpOwner, startTestApp, giveService } from './helpers.js';
 
 let s;
 before(async () => {
@@ -119,7 +119,8 @@ async function setup({ first = ym(-2), roomMode = 'none' } = {}) {
   });
   const room = r.body.rooms[0];
   const beds = room.beds.map((b) => b.id);
-  const tenant = async (name, bed, move_in, extra = {}) => {
+  // food_charge: that tenant's own food amount (the PG offers food, included in rent).
+  const tenant = async (name, bed, move_in, { food_charge, ...extra } = {}) => {
     const x = await o.a.post(`${base}/tenants`, {
       name,
       mobile: newMobile(),
@@ -128,6 +129,7 @@ async function setup({ first = ym(-2), roomMode = 'none' } = {}) {
       ...extra,
     });
     assert.equal(x.status, 201, JSON.stringify(x.body));
+    if (food_charge) await giveService(o.a, base, x.body.id, 'food', food_charge);
     return x.body;
   };
   const detail = async (t) => (await o.a.get(`${base}/tenants/${t.id}`)).body;

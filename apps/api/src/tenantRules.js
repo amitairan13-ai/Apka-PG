@@ -50,15 +50,20 @@ export const tenantFields = {
   rent: paise('Rent', MAX_RENT),
   monthly_discount: paise('Monthly discount', MAX_RENT),
   deposit_agreed: paise('Deposit', MAX_DEPOSIT),
-  food_charge: paise('Food', MAX_CHARGE),
-  laundry_charge: paise('Laundry', MAX_CHARGE),
-  parking_charge: paise('Parking', MAX_CHARGE),
 };
+
+// Food, laundry and parking are no longer typed per tenant: the PG sets them once (Settings →
+// Services) and a tenant who differs gets an exception. An old screen still sending them is told so
+// instead of having the amount quietly dropped.
+const MOVED = 'Food, laundry and parking are now set once for the PG (Settings → Services). Reload the app.';
+const moved = z.never({ error: MOVED }).optional();
+const movedFields = { food_charge: moved, laundry_charge: moved, parking_charge: moved };
 
 const optional = Object.fromEntries(Object.entries(tenantFields).map(([k, v]) => [k, v.optional()]));
 
 export const createSchema = z.object({
   ...optional,
+  ...movedFields,
   name: tenantFields.name,
   mobile: tenantFields.mobile,
   move_in: tenantFields.move_in,
@@ -67,6 +72,7 @@ export const createSchema = z.object({
 
 export const editSchema = z.object({
   ...optional,
+  ...movedFields,
   version: z.number({ error: 'Reload and try again' }).int().min(1),
 });
 
@@ -118,9 +124,6 @@ export function resolveTenant(input, { before = null, pg, today = todayIndia() }
     agreement_signed: pick('agreement_signed', false),
     monthly_discount: pick('monthly_discount', 0),
     deposit_agreed: pick('deposit_agreed', 0),
-    food_charge: pick('food_charge', 0),
-    laundry_charge: pick('laundry_charge', 0),
-    parking_charge: pick('parking_charge', 0),
   };
 
   // ID: a new number is needed whenever the type changes.

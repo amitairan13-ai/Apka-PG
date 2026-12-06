@@ -16,6 +16,7 @@ import {
   meterShares,
 } from './billing.js';
 import { financialYear } from './ledger.js';
+import { fixedElectricity, loadExceptions, loadServices, serviceCharges } from './services.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const monthName = (ym) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
@@ -109,6 +110,10 @@ export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) 
     [p.id],
   );
   const settled = await settledIds(c, p.id);
+  // Services: the PG's, with each tenant's exceptions (worked out now, for this bill).
+  const services = await loadServices(c, p.id);
+  const elecService = services.find((s) => s.key === 'electricity');
+  const exceptions = await loadExceptions(c, p.id);
   const billed = new Set(done.map((d) => d.tenant_id));
   const staysOf = (id) => stays.filter((s) => s.tenant_id === id);
 
@@ -128,14 +133,18 @@ export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) 
     const rent = (mine.filter((r) => r.from_month <= ym).pop() || mine[0])?.rent ?? 0;
     const elec = [];
     const own = staysOf(t.id);
+    const mine_ = exceptions.get(t.id) || new Map();
+    const elecException = elecService && mine_.get(elecService.id);
     for (const s of own) {
-      if (s.elec_mode !== 'fixed' || !s.elec_fixed_per_bed) continue;
+      if (s.elec_mode !== 'fixed') continue;
+      const fixed = fixedElectricity(s.elec_fixed_per_bed, elecException);
+      if (!fixed) continue;
       const d = overlapDays(ps, pe, s.from_date, until(s, t));
       if (d)
         elec.push({
           label: `Electricity (fixed), room ${s.room_no}${d < len ? ` · ${d} of ${len} days` : ''}`,
-          full: s.elec_fixed_per_bed,
-          amount: proRata(s.elec_fixed_per_bed, d, len),
+          full: fixed,
+          amount: proRata(fixed, d, len),
         });
     }
     const here = own.filter((s) => overlapDays(ps, pe, s.from_date, until(s, t)) > 0);
@@ -150,6 +159,7 @@ export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) 
       bed_label: (here[here.length - 1] || own[own.length - 1])?.bed_label ?? null,
       rent,
       elec,
+      charges: serviceCharges(services, mine_),
     });
   }
 
@@ -221,9 +231,7 @@ export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) 
       b,
       buildLines({
         rent: b.rent,
-        food: t.food_charge,
-        laundry: t.laundry_charge,
-        parking: t.parking_charge,
+        charges: b.charges,
         discount: t.monthly_discount,
         days: b.days,
         len: b.len,

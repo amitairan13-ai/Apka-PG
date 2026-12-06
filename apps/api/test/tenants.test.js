@@ -68,8 +68,18 @@ test('add a tenant: defaults, bed taken on the map, listed as staying, details c
     id_type: 'aadhaar',
     id_number: '1234 5678 9012',
     deposit_agreed: 1600000,
+  });
+  // Services follow the PG: nothing typed per tenant; an old screen sending an amount is told why.
+  assert.ok(t.services.every((x) => x.exception === null));
+  const old = await a.post(`${base}/tenants`, {
+    name: 'Old Screen',
+    mobile: '9876543299',
+    move_in: todayIndia(),
+    bed_id: bed('101-3'),
     food_charge: 300000,
   });
+  assert.equal(old.status, 400);
+  assert.match(JSON.stringify(old.body), /Settings → Services/);
   assert.equal(t.mobile, '+919876543210');
   assert.equal(t.rent, 800000, 'room rent by default');
   assert.equal(t.notice_days, 30, 'PG default notice');

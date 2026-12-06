@@ -3,6 +3,7 @@ import express from 'express';
 import { z } from 'zod';
 import { PG_FACILITIES, pickList, sameList } from '../amenities.js';
 import { audit } from '../audit.js';
+import { addDefaultServices, copyServices } from '../services.js';
 import { addMonths, todayIndia } from '../dates.js';
 import { withTransaction } from '../db/tx.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
@@ -135,7 +136,8 @@ export function propertyRoutes({ pool }) {
             ...COPIED.map((k) => from[k]),
           ]);
           rows[0] = upd.rows[0];
-        }
+          await copyServices(c, rows[0], from.id);
+        } else await addDefaultServices(c, rows[0]);
         await audit(c, req, 'property.create', {
           propertyId: rows[0].id,
           detail: { name: b.name, ...(from ? { copied_from: from.name } : {}) },
