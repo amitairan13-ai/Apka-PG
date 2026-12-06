@@ -199,7 +199,8 @@ test('phone: owner signs up, adds a PG and a caretaker; the caretaker sees only 
     'true',
     'caretaker by default',
   );
-  await page.getByRole('radio', { name: 'I’ll set a password now' }).check();
+  await page.getByText('I’ll set a password now', { exact: true }).click();
+  assert.ok(await page.getByRole('radio', { name: 'I’ll set a password now' }).isChecked());
   await page.getByLabel('Their password').fill(PASSWORD);
   await noA11yProblems(page, 'add person form');
   await page.screenshot({ path: path.join(SHOTS, 'phone-add-staff.png'), fullPage: true });
@@ -544,7 +545,8 @@ test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only
   await heading(page, 'Add a person').waitFor();
   await page.getByLabel('Name').fill('Raju');
   await page.getByLabel('Mobile number').fill(care);
-  await page.getByRole('radio', { name: 'I’ll set a password now' }).check();
+  await page.getByText('I’ll set a password now', { exact: true }).click();
+  assert.ok(await page.getByRole('radio', { name: 'I’ll set a password now' }).isChecked());
   await page.getByLabel('Their password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Add person' }).click();
   await page.getByText('Raju added').waitFor();
@@ -1492,7 +1494,7 @@ test('dues, desk, expenses, reports, activity and Home: the whole day of a PG ow
   for (const n of ['Expenses', 'Reports', 'Activity log'])
     assert.equal(await c.page.getByRole('link', { name: n }).count(), 0, `caretaker sees no ${n}`);
   await c.page.goto(base + '/expenses');
-  await c.page.getByText(/isn’t allowed/).waitFor();
+  await c.page.getByText(/don’t have access/).waitFor();
 
   // Laptop: Home and Reports side by side.
   const lap = await open(LAPTOP);
