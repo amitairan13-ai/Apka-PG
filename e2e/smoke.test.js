@@ -74,6 +74,12 @@ async function noSidewaysScroll(page, where) {
 }
 
 async function noA11yProblems(page, where) {
+  // Check what a person reads: after fade-ins end (a half-faded message is not "too faint").
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
+  );
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   const bad = r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(' | ')})`);
   assert.deepEqual(bad, [], `${where}: accessibility problems`);
