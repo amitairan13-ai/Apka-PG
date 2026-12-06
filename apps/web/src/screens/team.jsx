@@ -327,8 +327,8 @@ function InviteShare({ name, mobile, invite, business }) {
 
 export function PersonForm({ id }) {
   const s = useSession();
-  const team = useLoad(can(s, 'team.manage') ? '/staff?full=1' : null);
-  const one = useLoad(can(s, 'team.manage') && id ? `/staff/${id}` : null);
+  const team = useLoad(can(s, 'team.manage') ? '/staff?full=1' : null, { fresh: true });
+  const one = useLoad(can(s, 'team.manage') && id ? `/staff/${id}` : null, { fresh: true });
   if (!can(s, 'team.manage')) return <OwnerOnly title="Team & access" />;
   if (team.loading && !team.data) return <Loading />;
   if (team.error) return <LoadError error={team.error} onRetry={team.reload} />;

@@ -641,7 +641,7 @@ function PhotoPicker({ label, value, onChange }) {
 // ── Add a tenant ─────────────────────────────────────────────────────────
 export function TenantAdd() {
   const { s, pg, canRent } = useTenantPg();
-  const setup = useLoad(pg ? roomsPath(pg.id) : null);
+  const setup = useLoad(pg ? roomsPath(pg.id) : null, { fresh: true });
   if (!pg) return null;
   if (setup.loading && !setup.data) return <Loading />;
   if (setup.error) return <LoadError error={setup.error} onRetry={setup.reload} />;
@@ -1077,7 +1077,7 @@ function IdPhotos({ pg, t, reload, editable }) {
 
 function CancelTenant({ pg, t, reload }) {
   const [open, setOpen] = useState(false);
-  const acc = useLoad(open ? `${tenantsPath(pg.id)}/${t.id}/account` : null);
+  const acc = useLoad(open ? `${tenantsPath(pg.id)}/${t.id}/account` : null, { fresh: true });
   const held = acc.data?.deposit_held || 0;
   const f = useForm({ reason: '', deposit_refund: '', refund_mode: 'cash', refund_reference: '' });
   const send = (v) => {
@@ -1159,7 +1159,7 @@ function CancelTenant({ pg, t, reload }) {
 // ── Edit ─────────────────────────────────────────────────────────────────
 export function TenantEdit({ id }) {
   const { pg, canRent } = useTenantPg();
-  const d = useLoad(pg ? `${tenantsPath(pg.id)}/${id}` : null);
+  const d = useLoad(pg ? `${tenantsPath(pg.id)}/${id}` : null, { fresh: true });
   if (!pg) return null;
   if (d.loading && !d.data) return <Loading />;
   if (d.status === 404) return <NotFoundInline what="Tenant" back="/tenants" />;
@@ -1231,8 +1231,8 @@ function TenantEditForm({ pg, t, canRent, reload }) {
 // ── Bed shift ────────────────────────────────────────────────────────────
 export function ShiftBed({ id }) {
   const { pg } = useTenantPg();
-  const d = useLoad(pg ? `${tenantsPath(pg.id)}/${id}` : null);
-  const setup = useLoad(pg ? roomsPath(pg.id) : null);
+  const d = useLoad(pg ? `${tenantsPath(pg.id)}/${id}` : null, { fresh: true });
+  const setup = useLoad(pg ? roomsPath(pg.id) : null, { fresh: true });
   if (!pg) return null;
   if ((d.loading && !d.data) || (setup.loading && !setup.data)) return <Loading />;
   if (d.status === 404) return <NotFoundInline what="Tenant" back="/tenants" />;
