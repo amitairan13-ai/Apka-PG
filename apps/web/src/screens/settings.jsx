@@ -1,6 +1,7 @@
 // Settings (owner only): your PGs and your staff logins.
 import { api } from '../api.js';
 import {
+  AmenityPicker,
   ConfirmButton,
   FormError,
   MobileField,
@@ -19,6 +20,7 @@ import { can, currentProperty, refresh, useSession } from '../session.js';
 import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
 import { formatMobile } from './account.jsx';
+import { FACILITIES } from '../rooms.js';
 
 const ROLE_INFO = {
   manager: ['Manager', 'Everything except settings, rooms, staff and imports'],
@@ -193,6 +195,8 @@ function PgFormInner({ pg }) {
     unit_rate: rupeesInput(pg?.unit_rate ?? 1000),
     gst_pct: String(pg?.gst_pct ?? 0),
     first_bill_month: pg?.first_bill_month || '',
+    facilities: pg?.facilities || [],
+    facilities_note: pg?.facilities_note || '',
   });
   const BILLING = [
     'billing_cycle',
@@ -213,7 +217,7 @@ function PgFormInner({ pg }) {
       else if (!/^\d{1,3}$/.test(String(v[k]).trim())) errors[k] = 'Enter a whole number';
       else body[k] = Number(v[k]);
     }
-    if (!pg) for (const k of BILLING) delete body[k];
+    if (!pg) for (const k of [...BILLING, 'facilities', 'facilities_note']) delete body[k];
     else {
       for (const k of ['due_day', 'grace_days']) {
         if (!/^\d{1,2}$/.test(String(v[k]).trim())) errors[k] = 'Enter a whole number';
@@ -314,6 +318,27 @@ function PgFormInner({ pg }) {
             spellcheck={false}
             maxLength={5}
           />
+        )}
+        {pg && (
+          <>
+            <AmenityPicker
+              legend="Facilities for everyone"
+              hint="What the whole PG offers. Things inside a room (geyser, TV…) are set room by room."
+              names={FACILITIES}
+              value={f.values.facilities}
+              onChange={(v) => f.setValues((o) => ({ ...o, facilities: v }))}
+              error={f.errors.facilities}
+            />
+            <TextField
+              label="Other facilities"
+              optional
+              value={f.values.facilities_note}
+              onInput={f.set('facilities_note')}
+              error={f.errors.facilities_note}
+              maxLength={300}
+              placeholder="Veg meals 3 times a day, terrace, …"
+            />
+          </>
         )}
         {pg && (
           <fieldset class="field">

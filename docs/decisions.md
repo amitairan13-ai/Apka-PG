@@ -140,3 +140,15 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
 | Restore       | Only into a new, empty database; all-or-nothing; then every table is compared with the fingerprint                               | A restore can never overwrite live data     |
 | Restore drill | Runs in `npm test` on every change: data → backup → restore → identical, rules still enforced, app signs in on the copy          | "A tested restore", every time, not once    |
 | Production    | Separate Render service and database; deploys only when the owner presses Manual Deploy, after staging                           | Nothing reaches tenants untested            |
+
+## 2026-12-06 — Rooms feedback: room by room, amenities, PG facilities
+
+| Topic            | Decision                                                                                                                                         | Why                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Rooms in a row   | One form for the shared details, then a "Room by room" list: any room can have its own sharing, AC, bathroom, balcony, rent, amenities and notes | 101–102 double, 103–104 triple, 105 single in one go  |
+| Shared per batch | Floor and electricity stay the same for the whole batch; change one room afterwards if needed                                                    | Keeps the form short; editing one room already exists |
+| All or nothing   | A batch with any wrong room adds no room; the error names the room                                                                               | No half-added batches                                 |
+| Room amenities   | Fixed list (geyser, wardrobe, study table, TV, fridge, cooler, window, kitchenette) + free notes (200 chars) per room                            | Filterable on the bed map; notes cover anything else  |
+| PG facilities    | Fixed list (laundry, Wi-Fi, meals, cleaning, power backup, RO water, parking, …) + free note (300 chars), set on the PG                          | Laundry or Wi-Fi is for everyone, not one room        |
+| Lists checked    | The database, the server and the screens use the same lists; a test keeps them equal                                                             | A wrong value can never be stored                     |
+| Bed map          | "Must have" filter by amenity; each room card lists its amenities                                                                                | Find a room matching what a tenant asks for           |

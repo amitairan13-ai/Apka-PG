@@ -395,3 +395,181 @@ test('another owner gets 404 everywhere and can’t use their own PG to reach th
   );
   assert.ok(!s.logs.some((l) => /"level":"error"/.test(l)), 'no server errors:\n' + s.logs.join('\n'));
 });
+
+test('several rooms in one go, each its own way: sharing, rent, AC, bathroom and amenities per room', async () => {
+  const { a, base, floorId } = await setup();
+  const r = await a.post(`${base}/rooms`, {
+    ...ROOM, // shared: triple, AC, attached bath, ₹8,000
+    floor_id: floorId,
+    amenities: ['wardrobe'],
+    rooms: [
+      { room_no: '101', sharing: 2 },
+      { room_no: '102', sharing: 2 },
+      { room_no: '103' },
+      { room_no: '104' },
+      {
+        room_no: '105',
+        sharing: 1,
+        rent_per_bed: 1200000,
+        balcony: true,
+        amenities: ['tv', 'geyser', 'tv', 'fridge'],
+        notes: '  Corner room,   big window ',
+      },
+    ],
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const got = Object.fromEntries(
+    r.body.rooms.map((x) => [
+      x.room_no,
+      [x.sharing, x.beds.length, x.rent_per_bed, x.ac, x.balcony, x.amenities, x.notes],
+    ]),
+  );
+  assert.deepEqual(got, {
+    101: [2, 2, 800000, true, false, ['wardrobe'], ''],
+    102: [2, 2, 800000, true, false, ['wardrobe'], ''],
+    103: [3, 3, 800000, true, false, ['wardrobe'], ''],
+    104: [3, 3, 800000, true, false, ['wardrobe'], ''],
+    // Only room 105 gets the balcony and its own amenities (repeats dropped, kept in list order).
+    105: [1, 1, 1200000, true, true, ['geyser', 'tv', 'fridge'], 'Corner room, big window'],
+  });
+  assert.equal((await a.get(`${base}/rooms`)).body.totals.beds, 11);
+
+  // The activity log says which rooms differed from the shared details.
+  const { rows } = await s.pool.query(
+    `SELECT detail FROM audit_log WHERE action = 'room.create' AND property_id = $1`,
+    [base.split('/')[2]],
+  );
+  assert.deepEqual(
+    rows[0].detail.rooms.map((x) => x.room_no),
+    ['101', '102', '105'],
+  );
+});
+
+test('per-room list: wrong values point at the right room, nothing half-added', async () => {
+  const { a, base, floorId } = await setup();
+  const bad = await a.post(`${base}/rooms`, {
+    ...ROOM,
+    floor_id: floorId,
+    rooms: [{ room_no: '201' }, { room_no: '202', sharing: 0, amenities: ['laundry'] }],
+  });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(fieldsOf(bad), ['body.rooms.1.amenities.0', 'body.rooms.1.sharing']);
+
+  const twice = await a.post(`${base}/rooms`, {
+    ...ROOM,
+    floor_id: floorId,
+    rooms: [{ room_no: '201' }, { room_no: '201' }],
+  });
+  assert.deepEqual(fieldsOf(twice), ['body.room_nos']);
+  const both = await a.post(`${base}/rooms`, {
+    ...ROOM,
+    floor_id: floorId,
+    room_nos: ['201'],
+    rooms: [{ room_no: '202' }],
+  });
+  assert.deepEqual(fieldsOf(both), ['body.room_nos']);
+  const none = await a.post(`${base}/rooms`, { ...ROOM, floor_id: floorId });
+  assert.deepEqual(fieldsOf(none), ['body.room_nos']);
+
+  // 202 already exists → the whole batch is refused, 201 is not added either.
+  await addRooms(a, base, floorId, ['202']);
+  const clash = await a.post(`${base}/rooms`, {
+    ...ROOM,
+    floor_id: floorId,
+    rooms: [{ room_no: '201', sharing: 1 }, { room_no: '202' }],
+  });
+  assert.equal(clash.status, 409);
+  assert.deepEqual(
+    (await a.get(`${base}/rooms`)).body.rooms.map((x) => x.room_no),
+    ['202'],
+  );
+});
+
+test('edit one room’s amenities and notes; others untouched; the database refuses unknown amenities', async () => {
+  const { a, base, floorId } = await setup();
+  const [r1, r2] = await addRooms(a, base, floorId, ['301', '302'], { amenities: ['geyser'] });
+  const e = await a.patch(`${base}/rooms/${r1.id}`, {
+    version: r1.version,
+    amenities: ['cooler', 'geyser', 'window'],
+    notes: 'Near the stairs',
+  });
+  assert.equal(e.status, 200, JSON.stringify(e.body));
+  assert.deepEqual([e.body.amenities, e.body.notes], [['geyser', 'cooler', 'window'], 'Near the stairs']);
+  const other = (await a.get(`${base}/rooms/${r2.id}`)).body;
+  assert.deepEqual([other.amenities, other.notes], [['geyser'], '']);
+
+  // Same list again → saved, but the log records no amenity change.
+  const again = await a.patch(`${base}/rooms/${r1.id}`, {
+    version: e.body.version,
+    amenities: ['window', 'geyser', 'cooler'],
+  });
+  assert.equal(again.status, 200);
+  const { rows } = await s.pool.query(
+    `SELECT detail FROM audit_log WHERE action = 'room.edit' ORDER BY id DESC LIMIT 1`,
+  );
+  assert.equal(rows[0].detail.amenities, undefined);
+
+  const clear = await a.patch(`${base}/rooms/${r1.id}`, {
+    version: again.body.version,
+    amenities: [],
+    notes: '',
+  });
+  assert.deepEqual([clear.body.amenities, clear.body.notes], [[], '']);
+  const tooLong = await a.patch(`${base}/rooms/${r1.id}`, {
+    version: clear.body.version,
+    notes: 'x'.repeat(201),
+  });
+  assert.deepEqual(fieldsOf(tooLong), ['body.notes']);
+
+  await assert.rejects(
+    s.pool.query(`UPDATE rooms SET amenities = '{jacuzzi}' WHERE id = $1`, [r1.id]),
+    /check constraint/,
+  );
+});
+
+test('PG facilities: laundry, Wi-Fi, meals… set, cleared, checked, and shown to staff', async () => {
+  const o = await signUpOwner(s.base);
+  const path = `/properties/${o.propertyId}`;
+  const r = await o.a.patch(path, {
+    facilities: ['meals', 'laundry', 'wifi', 'laundry'],
+    facilities_note: ' Veg food only ',
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(
+    [r.body.facilities, r.body.facilities_note],
+    [['wifi', 'laundry', 'meals'], 'Veg food only'],
+  );
+  assert.deepEqual((await o.a.get('/auth/me')).body.properties[0].facilities, ['wifi', 'laundry', 'meals']);
+
+  const bad = await o.a.patch(path, { facilities: ['swimming_pool'] });
+  assert.equal(bad.status, 400);
+  assert.deepEqual(fieldsOf(bad), ['body.facilities.0']);
+
+  const clear = await o.a.patch(path, { facilities: [], facilities_note: '' });
+  assert.deepEqual([clear.body.facilities, clear.body.facilities_note], [[], '']);
+  await assert.rejects(
+    s.pool.query(`UPDATE properties SET facilities = '{pool}' WHERE id = $1`, [o.propertyId]),
+    /check constraint/,
+  );
+});
+
+test('the app and the database use the same amenity and facility lists', async () => {
+  const fs = await import('node:fs/promises');
+  const { ROOM_AMENITIES, PG_FACILITIES } = await import('../src/amenities.js');
+  const web = await import('../../web/src/rooms.js');
+  assert.deepEqual(Object.keys(web.AMENITIES), ROOM_AMENITIES);
+  assert.deepEqual(Object.keys(web.FACILITIES), PG_FACILITIES);
+  const sql = await fs.readFile(
+    new URL('../../../db/migrations/0009_amenities.sql', import.meta.url),
+    'utf8',
+  );
+  const list = (col) =>
+    [
+      ...sql
+        .split(`${col} <@ ARRAY[`)[1]
+        .split(']')[0]
+        .matchAll(/'([a-z_]+)'/g),
+    ].map((m) => m[1]);
+  assert.deepEqual(list('amenities'), ROOM_AMENITIES);
+  assert.deepEqual(list('facilities'), PG_FACILITIES);
+});

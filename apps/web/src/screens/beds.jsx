@@ -3,7 +3,8 @@
 import { useState } from 'preact/hooks';
 import { Link } from '../router.jsx';
 import { formatRupees } from '../money.js';
-import { ELEC, roomsPath, roomType, sharingName } from '../rooms.js';
+import { AmenityPicker } from '../forms.jsx';
+import { AMENITIES, amenityText, ELEC, roomsPath, roomType, sharingName } from '../rooms.js';
 import { can, currentProperty, useSession } from '../session.js';
 import { useLoad } from '../useLoad.js';
 import { LoadError, Loading } from './settings.jsx';
@@ -15,7 +16,7 @@ const STATUS = {
   booked: ['Booked', 'res'],
 };
 
-const NO_FILTER = { ac: 'all', balcony: 'all', bath: 'all', sharing: 'all', vacant: false };
+const NO_FILTER = { ac: 'all', balcony: 'all', bath: 'all', sharing: 'all', vacant: false, has: [] };
 
 export function occupancy(t) {
   return t.beds ? Math.round((t.occupied / t.beds) * 100) : 0;
@@ -27,6 +28,7 @@ function matches(room, f) {
   if (f.bath !== 'all' && room.attached_bath !== (f.bath === 'attached')) return false;
   if (f.sharing !== 'all' && room.sharing !== Number(f.sharing)) return false;
   if (f.vacant && !room.beds.some((b) => b.status === 'vacant')) return false;
+  if (f.has.some((k) => !(room.amenities || []).includes(k))) return false;
   return true;
 }
 
@@ -101,6 +103,10 @@ function MapBody({ data, owner, canAdd }) {
     setF((o) => ({ ...o, [k]: v }));
   };
   const shares = [...new Set(data.rooms.map((r) => r.sharing))].sort((a, b) => a - b);
+  // Only amenities some room has are worth filtering by.
+  const present = Object.fromEntries(
+    Object.entries(AMENITIES).filter(([k]) => data.rooms.some((r) => (r.amenities || []).includes(k))),
+  );
   const shown = data.rooms.filter((r) => matches(r, f));
   const filtered = JSON.stringify(f) !== JSON.stringify(NO_FILTER);
 
@@ -148,6 +154,16 @@ function MapBody({ data, owner, canAdd }) {
           <input type="checkbox" checked={f.vacant} onChange={set('vacant')} />
           <span>Vacant beds only</span>
         </label>
+        {Object.keys(present).length > 0 && (
+          <div class="flt-wide">
+            <AmenityPicker
+              legend="Must have"
+              names={present}
+              value={f.has}
+              onChange={(has) => setF((o) => ({ ...o, has }))}
+            />
+          </div>
+        )}
       </form>
       <p class="mut small" role="status">
         {filtered ? `Showing ${shown.length} of ${data.rooms.length} rooms. ` : ''}
@@ -219,6 +235,7 @@ function RoomCard({ room, vacantOnly, picked, onPick, owner, canAdd }) {
         <span class="rent">{formatRupees(room.rent_per_bed)}/bed</span>
       </div>
       <p class="room-tags">{roomType(room)}</p>
+      {room.amenities?.length > 0 && <p class="room-tags mut">{amenityText(room.amenities)}</p>}
       <div class="beds">
         {room.beds.map((b) => {
           const [label, cls] = STATUS[b.status] || STATUS.vacant;
@@ -247,6 +264,8 @@ function RoomCard({ room, vacantOnly, picked, onPick, owner, canAdd }) {
             {roomType(room)}. Rent {formatRupees(room.rent_per_bed)} a month. Electricity:{' '}
             {ELEC[room.elec_mode][0].toLowerCase()}
             {room.elec_mode === 'fixed' ? ` (${formatRupees(room.elec_fixed_per_bed)} a bed)` : ''}.
+            {room.amenities?.length ? ` Has: ${amenityText(room.amenities)}.` : ''}
+            {room.notes ? ` ${room.notes}` : ''}
           </p>
           {bed.tenant ? (
             <p>

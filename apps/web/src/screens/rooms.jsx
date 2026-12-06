@@ -3,6 +3,7 @@
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
 import {
+  AmenityPicker,
   ConfirmButton,
   FormError,
   RupeeField,
@@ -15,7 +16,7 @@ import {
 import { Icon } from '../icons.jsx';
 import { formatRupees, parseRupees, rupeesInput } from '../money.js';
 import { Link, navigate } from '../router.jsx';
-import { ELEC, roomsPath, roomType, sharingOption } from '../rooms.js';
+import { amenityText, ELEC, roomsPath, roomType, sharingOption } from '../rooms.js';
 import { can, currentProperty, useSession } from '../session.js';
 import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
@@ -128,6 +129,7 @@ function SetupLists({ pg, data, reload }) {
                           <b>{roomType(r)}</b>
                           <small class="mut">
                             {formatRupees(r.rent_per_bed)} a bed · {ELEC[r.elec_mode][0]}
+                            {r.amenities?.length ? ` · ${amenityText(r.amenities)}` : ''}
                           </small>
                         </span>
                         <Icon name="chevron" size={18} class="chev" />
@@ -328,13 +330,15 @@ function readRoomFields(v) {
       rent_per_bed: rent,
       elec_mode: v.elec_mode,
       elec_fixed_per_bed: v.elec_mode === 'fixed' ? fixed : null,
+      amenities: v.amenities,
+      notes: v.notes,
     },
   };
 }
 
 const invalid = (fields) => ({ ok: false, status: 400, error: null, fields, data: null });
 
-function RoomFields({ f, floors }) {
+function RoomFields({ f, floors, many = false }) {
   const v = f.values;
   const pick = (k) => (val) => f.setValues((o) => ({ ...o, [k]: val }));
   return (
@@ -391,6 +395,21 @@ function RoomFields({ f, floors }) {
           [true, 'Yes'],
           [false, 'No'],
         ]}
+      />
+      <AmenityPicker
+        value={v.amenities}
+        onChange={pick('amenities')}
+        error={f.errors.amenities}
+        hint={many ? 'Ticked here = in every room. Give one room more or less below.' : undefined}
+      />
+      <TextField
+        label={many ? 'Notes for every room' : 'Notes'}
+        value={v.notes}
+        onInput={f.set('notes')}
+        error={f.errors.notes}
+        maxLength={200}
+        optional
+        placeholder="Anything else: corner room, big window…"
       />
       <RupeeField
         label="Rent per bed, per month"
@@ -472,7 +491,11 @@ function RoomAddForm({ pg, floors }) {
     rent: '',
     elec_mode: 'meter',
     elec_fixed: '',
+    amenities: [],
+    notes: '',
   });
+  // Rooms in the row that differ from the shared details: { '105': { sharing: '1', … } }.
+  const [own, setOwn] = useState({});
   const v = f.values;
   const range = v.many && v.from && v.to ? roomRange(v.from, v.to) : null;
   const send = async (vals) => {
@@ -485,16 +508,40 @@ function RoomAddForm({ pg, floors }) {
       else room_nos = rr.nos;
     } else if (!vals.room_no.trim()) errors.room_nos = 'Enter the room number';
     else room_nos = [vals.room_no];
+    if (vals.many && room_nos) {
+      const rooms = room_nos.map((room_no, i) => {
+        const o = own[room_no];
+        if (!o) return { room_no };
+        const item = { room_no };
+        if (o.sharing !== undefined) item.sharing = Number(o.sharing);
+        for (const k of ['ac', 'balcony', 'attached_bath', 'amenities', 'notes'])
+          if (o[k] !== undefined) item[k] = o[k];
+        if (o.rent !== undefined) {
+          const rent = parseRupees(o.rent);
+          if (rent === null || Number.isNaN(rent))
+            errors[`rooms.${i}.rent_per_bed`] = 'Enter the rent for one bed, like 8000';
+          else item.rent_per_bed = rent;
+        }
+        return item;
+      });
+      if (Object.keys(errors).length) return invalid(errors);
+      if (rooms.some((x) => Object.keys(x).length > 1))
+        return api('POST', roomsPath(pg.id), { ...body, rooms });
+    }
     if (Object.keys(errors).length) return invalid(errors);
     return api('POST', roomsPath(pg.id), { ...body, room_nos });
   };
+  const beds = range?.nos ? range.nos.reduce((t, no) => t + Number(own[no]?.sharing ?? v.sharing), 0) : 0;
   return (
     <>
       <BackLink href="/settings/rooms" />
       <h1 class="page-title" tabIndex={-1}>
         Add rooms
       </h1>
-      <p class="lead">Rooms of the same type can be added in one go — say 101 to 110.</p>
+      <p class="lead">
+        Add several rooms in one go — say 101 to 110. Set what they share, then change any room that is
+        different.
+      </p>
       <form
         ref={f.formRef}
         class="form"
@@ -547,7 +594,7 @@ function RoomAddForm({ pg, floors }) {
                 {range.nos.length > 6
                   ? `${range.nos.slice(0, 3).join(', ')} … ${range.nos.slice(-2).join(', ')}`
                   : range.nos.join(', ')}{' '}
-                — {range.nos.length * Number(v.sharing)} beds
+                — {beds} beds
               </p>
             ) : range?.error ? (
               <p class="hint">{range.error}</p>
@@ -565,7 +612,9 @@ function RoomAddForm({ pg, floors }) {
             hint="Letters and numbers, like 101 or G-2"
           />
         )}
-        <RoomFields f={f} floors={floors} />
+        {range?.nos && <h2 class="sub">Same for all rooms</h2>}
+        <RoomFields f={f} floors={floors} many={Boolean(range?.nos)} />
+        {range?.nos && <RoomByRoom nos={range.nos} common={v} own={own} setOwn={setOwn} errors={f.errors} />}
         <Submit busy={f.busy} busyText="Adding…">
           {range?.nos ? `Add ${range.nos.length} rooms` : 'Add room'}
         </Submit>
@@ -611,6 +660,8 @@ function RoomEditForm({ pg, room, floors, reload }) {
     rent: rupeesInput(room.rent_per_bed),
     elec_mode: room.elec_mode,
     elec_fixed: rupeesInput(room.elec_fixed_per_bed),
+    amenities: room.amenities || [],
+    notes: room.notes || '',
   });
   const path = `${roomsPath(pg.id)}/${room.id}`;
   const send = async (vals) => {
@@ -635,7 +686,11 @@ function RoomEditForm({ pg, room, floors, reload }) {
       <h1 class="page-title" tabIndex={-1}>
         Room {room.room_no}
       </h1>
-      <p class="lead">{roomType(room)}</p>
+      <p class="lead">
+        {roomType(room)}
+        {room.amenities?.length ? ` · ${amenityText(room.amenities)}` : ''}
+      </p>
+      {room.notes && <p class="mut">{room.notes}</p>}
       <h2>Beds</h2>
       <ul class="bed-chips" aria-label={`Beds in room ${room.room_no}`}>
         {room.beds.map((b) => (
@@ -692,5 +747,156 @@ function RoomEditForm({ pg, room, floors, reload }) {
         Remove room {room.room_no}
       </ConfirmButton>
     </>
+  );
+}
+
+// ── Room by room (when adding several in a row) ──────────────────────────
+const ROW_KEYS = ['sharing', 'ac', 'attached_bath', 'balcony', 'rent', 'amenities', 'notes'];
+
+/** The room's own value where it has one, else the shared one. */
+const effective = (common, o = {}) =>
+  Object.fromEntries(ROW_KEYS.map((k) => [k, o[k] !== undefined ? o[k] : common[k]]));
+
+function RoomByRoom({ nos, common, own, setOwn, errors }) {
+  const [open, setOpen] = useState(null);
+  const differ = nos.filter((no) => own[no]).length;
+  return (
+    <section class="room-by-room" aria-labelledby="rbr">
+      <h2 class="sub" id="rbr">
+        Room by room
+      </h2>
+      <p class="hint">
+        {differ
+          ? `${differ === 1 ? '1 room is' : `${differ} rooms are`} different from the rest.`
+          : 'All rooms are the same. Tap Change on a room to give it its own sharing, rent or amenities.'}
+      </p>
+      <ul class="rbr-list">
+        {nos.map((no, i) => {
+          const e = effective(common, own[no]);
+          const rowErrors = Object.entries(errors).filter(([k]) => k.startsWith(`rooms.${i}.`));
+          const isOpen = open === no || rowErrors.length > 0;
+          const rent = parseRupees(e.rent);
+          return (
+            <li key={no} class={`rbr${own[no] ? ' own' : ''}${rowErrors.length ? ' has-error' : ''}`}>
+              <div class="rbr-head">
+                <span class="room-no">{no}</span>
+                <span class="two-line">
+                  <b>
+                    {roomType({
+                      sharing: Number(e.sharing),
+                      ac: e.ac,
+                      attached_bath: e.attached_bath,
+                      balcony: e.balcony,
+                    })}
+                  </b>
+                  <small class="mut">
+                    {rent !== null && !Number.isNaN(rent) ? `${formatRupees(rent)} a bed` : 'Rent not set'}
+                    {e.amenities.length ? ` · ${amenityText(e.amenities)}` : ''}
+                    {own[no] ? ' · own settings' : ''}
+                  </small>
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-small btn-ghost"
+                  aria-expanded={isOpen ? 'true' : 'false'}
+                  onClick={() => setOpen(isOpen ? null : no)}
+                >
+                  {isOpen ? 'Done' : 'Change'}
+                  <span class="sr-only"> room {no}</span>
+                </button>
+              </div>
+              {rowErrors.map(([k, m]) => (
+                <p key={k} class="err">
+                  Room {no}: {m}
+                </p>
+              ))}
+              {isOpen && (
+                <RoomOwnFields
+                  no={no}
+                  e={e}
+                  change={(k, val) => setOwn((o) => ({ ...o, [no]: { ...o[no], [k]: val } }))}
+                  reset={
+                    own[no]
+                      ? () =>
+                          setOwn((o) => {
+                            const next = { ...o };
+                            delete next[no];
+                            return next;
+                          })
+                      : null
+                  }
+                />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function RoomOwnFields({ no, e, change, reset }) {
+  return (
+    <div class="rbr-body">
+      <SelectField
+        label={`Sharing in room ${no}`}
+        value={String(e.sharing)}
+        onChange={(x) => change('sharing', x)}
+      >
+        {Array.from({ length: 15 }, (_, i) => i + 1).map((n) => (
+          <option key={n} value={String(n)}>
+            {sharingOption(n)}
+          </option>
+        ))}
+      </SelectField>
+      <Segmented
+        legend="Air conditioning"
+        name={`ac-${no}`}
+        value={e.ac}
+        onChange={(x) => change('ac', x)}
+        options={[
+          [true, 'AC'],
+          [false, 'Non-AC'],
+        ]}
+      />
+      <Segmented
+        legend="Bathroom"
+        name={`bath-${no}`}
+        value={e.attached_bath}
+        onChange={(x) => change('attached_bath', x)}
+        options={[
+          [true, 'Attached'],
+          [false, 'Common'],
+        ]}
+      />
+      <Segmented
+        legend="Balcony"
+        name={`balcony-${no}`}
+        value={e.balcony}
+        onChange={(x) => change('balcony', x)}
+        options={[
+          [true, 'Yes'],
+          [false, 'No'],
+        ]}
+      />
+      <AmenityPicker legend={`In room ${no}`} value={e.amenities} onChange={(x) => change('amenities', x)} />
+      <TextField
+        label={`Notes for room ${no}`}
+        value={e.notes}
+        onInput={(ev) => change('notes', ev.currentTarget.value)}
+        maxLength={200}
+        optional
+      />
+      <RupeeField
+        label={`Rent per bed in room ${no}`}
+        value={e.rent}
+        onInput={(ev) => change('rent', ev.currentTarget.value)}
+      />
+      {reset && (
+        <button type="button" class="link-btn" onClick={reset}>
+          Make room {no} the same as the others
+        </button>
+      )}
+    </div>
   );
 }

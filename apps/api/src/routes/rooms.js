@@ -3,13 +3,14 @@
 // Nothing with history is deleted: a bed, room or floor that later records point at is retired.
 import express from 'express';
 import { z } from 'zod';
+import { pickList, ROOM_AMENITIES, sameList } from '../amenities.js';
 import { audit } from '../audit.js';
 import { bedStatuses, occupiedBedIds } from '../beds.js';
 import { inOrder, withTransaction } from '../db/tx.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { validate } from '../http/validate.js';
 import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
-import { paise, roomNo, text, uuid, yesNo } from '../schemas.js';
+import { optionalText, paise, roomNo, text, uuid, yesNo } from '../schemas.js';
 
 export const MAX_FLOORS = 50;
 export const MAX_ROOMS = 500;
@@ -31,19 +32,41 @@ const roomFields = {
   rent_per_bed: paise('Rent per bed', MAX_RENT),
   elec_mode: z.enum(ELEC_MODES, { error: 'Choose how electricity is charged' }),
   elec_fixed_per_bed: paise('Electricity per bed', MAX_ELEC).nullable().optional(),
+  amenities: pickList(ROOM_AMENITIES, 'amenities').optional(),
+  notes: optionalText('Notes', 200),
 };
+
+/** What can differ room by room when adding several at once (floor and electricity are shared). */
+const PER_ROOM = ['sharing', 'ac', 'balcony', 'attached_bath', 'rent_per_bed', 'amenities', 'notes'];
+const roomItem = z.object({
+  room_no: roomNo,
+  ...Object.fromEntries(PER_ROOM.map((k) => [k, roomFields[k].optional()])),
+});
 
 const createBody = z
   .object({
     ...roomFields,
+    // Either room numbers that all get the details above…
     room_nos: z
       .array(roomNo, { error: 'Enter at least one room number' })
       .min(1, 'Enter at least one room number')
-      .max(MAX_ROOMS_PER_ADD, `Add up to ${MAX_ROOMS_PER_ADD} rooms at a time`),
+      .max(MAX_ROOMS_PER_ADD, `Add up to ${MAX_ROOMS_PER_ADD} rooms at a time`)
+      .optional(),
+    // …or a list of rooms, each taking the details above unless it says otherwise.
+    rooms: z
+      .array(roomItem, { error: 'Enter at least one room number' })
+      .min(1, 'Enter at least one room number')
+      .max(MAX_ROOMS_PER_ADD, `Add up to ${MAX_ROOMS_PER_ADD} rooms at a time`)
+      .optional(),
   })
   .superRefine((b, ctx) => {
+    if (!b.room_nos === !b.rooms) {
+      ctx.addIssue({ code: 'custom', path: ['room_nos'], message: 'Enter at least one room number' });
+      return;
+    }
+    const nos = b.room_nos || b.rooms.map((x) => x.room_no);
     const seen = new Set();
-    for (const no of b.room_nos) {
+    for (const no of nos) {
       if (seen.has(no)) {
         ctx.addIssue({ code: 'custom', path: ['room_nos'], message: `Room ${no} is listed twice` });
         return;
@@ -96,6 +119,8 @@ function publicRoom(r, beds, statuses = new Map()) {
     rent_per_bed: r.rent_per_bed,
     elec_mode: r.elec_mode,
     elec_fixed_per_bed: r.elec_fixed_per_bed,
+    amenities: r.amenities,
+    notes: r.notes,
     version: r.version,
     beds: beds
       .filter((b) => b.room_id === r.id && !b.archived)
@@ -390,56 +415,78 @@ export function roomRoutes({ pool }) {
   r.post('/rooms', requirePermission('rooms.manage'), validate({ body: createBody }), async (req, res) => {
     const b = req.valid.body;
     const elecFixed = fixedAmount(b.elec_mode, b.elec_fixed_per_bed);
+    const common = {
+      sharing: b.sharing,
+      ac: b.ac,
+      balcony: b.balcony,
+      attached_bath: b.attached_bath,
+      rent_per_bed: b.rent_per_bed,
+      amenities: b.amenities ?? [],
+      notes: b.notes ?? '',
+    };
+    // Each room: the shared details, then whatever that room says differently.
+    const specs = (b.rooms || b.room_nos.map((room_no) => ({ room_no }))).map((x) => {
+      const own = Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined));
+      return { ...common, ...own, notes: own.notes ?? common.notes };
+    });
+    const nos = specs.map((x) => x.room_no);
     try {
       const created = await withTransaction(pool, async (c) => {
         const p = await pg(c, req);
         await c.query('SELECT id FROM properties WHERE id = $1 FOR UPDATE', [p.id]);
         await checkFloor(c, p.id, b.floor_id);
-        const taken = await takenRoomNos(c, p.id, b.room_nos);
+        const taken = await takenRoomNos(c, p.id, nos);
         if (taken.length) throw roomsTaken(taken);
         const { rows: n } = await c.query(
           'SELECT count(*)::int AS n FROM rooms WHERE property_id = $1 AND NOT archived',
           [p.id],
         );
-        if (n[0].n + b.room_nos.length > MAX_ROOMS)
+        if (n[0].n + nos.length > MAX_ROOMS)
           throw badRequest(
             `A PG can have up to ${MAX_ROOMS} rooms (this PG has ${n[0].n}). Add fewer rooms.`,
           );
         const ids = [];
-        for (const no of b.room_nos) {
+        for (const spec of specs) {
           const { rows } = await c.query(
             `INSERT INTO rooms (account_id, property_id, floor_id, room_no, sharing, ac, balcony,
-                                attached_bath, rent_per_bed, elec_mode, elec_fixed_per_bed)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *`,
+                                attached_bath, rent_per_bed, elec_mode, elec_fixed_per_bed, amenities, notes)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
             [
               p.account_id,
               p.id,
               b.floor_id,
-              no,
-              b.sharing,
-              b.ac,
-              b.balcony,
-              b.attached_bath,
-              b.rent_per_bed,
+              spec.room_no,
+              spec.sharing,
+              spec.ac,
+              spec.balcony,
+              spec.attached_bath,
+              spec.rent_per_bed,
               b.elec_mode,
               elecFixed,
+              spec.amenities,
+              spec.notes,
             ],
           );
-          await syncBeds(c, rows[0], b.sharing);
+          await syncBeds(c, rows[0], spec.sharing);
           ids.push(rows[0].id);
         }
         await audit(c, req, 'room.create', {
           propertyId: p.id,
           detail: {
-            room_nos: b.room_nos,
+            room_nos: nos,
             floor_id: b.floor_id,
             sharing: b.sharing,
             ac: b.ac,
             balcony: b.balcony,
             attached_bath: b.attached_bath,
             rent_per_bed: b.rent_per_bed,
+            amenities: common.amenities,
             elec_mode: b.elec_mode,
             elec_fixed_per_bed: elecFixed,
+            // Rooms that differ from the details above, and how.
+            ...(b.rooms && b.rooms.some((x) => Object.keys(x).length > 1)
+              ? { rooms: b.rooms.filter((x) => Object.keys(x).length > 1) }
+              : {}),
           },
         });
         const setup = await propertySetup(c, p.id);
@@ -499,7 +546,10 @@ export function roomRoutes({ pool }) {
             'rent_per_bed',
             'elec_mode',
             'elec_fixed_per_bed',
+            'amenities',
+            'notes',
           ];
+          if (after.notes === undefined || after.notes === null) after.notes = '';
           const { rows } = await c.query(
             `UPDATE rooms SET ${cols.map((k, i) => `${k} = $${i + 2}`).join(', ')},
                     version = version + 1, updated_at = now()
@@ -507,7 +557,9 @@ export function roomRoutes({ pool }) {
             [before.id, ...cols.map((k) => after[k])],
           );
           const diff = {};
-          for (const k of cols) if (before[k] !== rows[0][k]) diff[k] = { from: before[k], to: rows[0][k] };
+          for (const k of cols)
+            if (Array.isArray(before[k]) ? !sameList(before[k], rows[0][k]) : before[k] !== rows[0][k])
+              diff[k] = { from: before[k], to: rows[0][k] };
           if (beds.added.length) diff.beds_added = beds.added;
           if (beds.removed.length) diff.beds_removed = beds.removed;
           await audit(c, req, 'room.edit', {
