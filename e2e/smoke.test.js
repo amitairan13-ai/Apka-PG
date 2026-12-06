@@ -264,8 +264,22 @@ test('laptop: side menu, owner settings, focus follows navigation, skip link', a
   );
   await page.getByLabel('Address').fill('Plot 12, Baner Road');
   await page.getByLabel('GSTIN').fill('27abcde1234f1z5');
+  // Facilities for the whole PG: tick laundry and Wi-Fi, add a note; they stay after saving.
+  await page.getByRole('button', { name: 'Laundry service' }).click();
+  await page.getByRole('button', { name: 'Wi-Fi' }).click();
+  await page.getByLabel('Other facilities').fill('Veg meals 3 times a day');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await page.getByText('PG saved').waitFor();
+  await page.getByRole('link', { name: /^Lotus Girls PG/ }).click();
+  await heading(page, 'Lotus Girls PG').waitFor();
+  assert.equal(
+    await page.getByRole('button', { name: 'Laundry service' }).getAttribute('aria-pressed'),
+    'true',
+  );
+  assert.equal(await page.getByRole('button', { name: 'Gym' }).getAttribute('aria-pressed'), 'false');
+  assert.equal(await page.getByLabel('Other facilities').inputValue(), 'Veg meals 3 times a day');
+  await page.goto(base + '/settings');
+  await heading(page, 'PG, staff & settings').waitFor();
   await page.screenshot({ path: path.join(SHOTS, 'laptop-settings.png') });
 
   await page.goto(base + '/');
@@ -376,6 +390,27 @@ test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only
   await page.getByText('6 rooms: 101, 102, 103, 104, 105, 106 — 18 beds').waitFor();
   await page.getByText('AC', { exact: true }).click();
   await page.getByLabel('Rent per bed, per month').fill('8,000');
+  // A wardrobe in every room; then room by room: 105 single for a moment, 106 gets its own extras.
+  await page.getByRole('button', { name: 'Wardrobe' }).click();
+  await page.getByText('All rooms are the same.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Change room 105' }).click();
+  await page.getByLabel('Sharing in room 105').selectOption('1');
+  await page.getByText('6 rooms: 101, 102, 103, 104, 105, 106 — 16 beds').waitFor();
+  await page.getByRole('button', { name: 'Make room 105 the same as the others' }).click();
+  await page.getByText('6 rooms: 101, 102, 103, 104, 105, 106 — 18 beds').waitFor();
+  await page.getByRole('button', { name: 'Done room 105' }).click();
+  await page.getByRole('button', { name: 'Change room 106' }).click();
+  const r106 = page.locator('.rbr').filter({ hasText: '106' });
+  await r106.getByRole('button', { name: 'TV' }).click();
+  await r106.getByRole('group', { name: 'Balcony' }).getByText('Yes').click();
+  await page.getByLabel('Rent per bed in room 106').fill('9000');
+  await page.getByText('1 room is different from the rest.').waitFor();
+  await r106.getByText('₹9,000 a bed · Wardrobe, TV · own settings').waitFor();
+  assert.equal(
+    await page.locator('.rbr').filter({ hasText: '105' }).getByText('₹8,000 a bed · Wardrobe').count(),
+    1,
+    'room 105 keeps the shared details',
+  );
   await noSidewaysScroll(page, 'add rooms');
   await noA11yProblems(page, 'add rooms');
   await page.screenshot({ path: path.join(SHOTS, 'phone-add-rooms.png'), fullPage: true });
@@ -404,6 +439,8 @@ test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only
   // Edit room 106: 3 → 4 beds, new rent.
   await page.getByRole('link', { name: /^Room 106/ }).click();
   await heading(page, 'Room 106').waitFor();
+  await page.getByText('Triple · AC · Attached bath · Balcony · Wardrobe, TV').waitFor();
+  assert.equal(await page.getByLabel('Rent per bed, per month').inputValue(), '9000');
   await page.getByLabel('Sharing').selectOption('4');
   await page.getByText('Adds a bed.').waitFor();
   await page.getByLabel('Rent per bed, per month').fill('7500');
@@ -431,6 +468,11 @@ test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await page.getByLabel('Sharing').selectOption({ label: 'Triple' });
   await page.getByText('Showing 5 of 7 rooms.').waitFor();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  // A tenant who wants a TV: only room 106 has one.
+  await page.getByRole('group', { name: 'Must have' }).getByRole('button', { name: 'TV' }).click();
+  await page.getByText('Showing 1 of 7 rooms.').waitFor();
+  assert.equal(await page.locator('.bed').count(), 4);
   await page.getByRole('button', { name: 'Clear filters' }).click();
 
   await page.getByRole('button', { name: 'Bed G1-1, Vacant' }).click();

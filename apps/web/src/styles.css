@@ -2102,3 +2102,66 @@ p {
     break-inside: avoid;
   }
 }
+
+/* ── Amenities and room-by-room setup ── */
+.chip.pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-color: var(--line);
+  font-weight: 600;
+}
+.chip.pick.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+h2.sub {
+  font-size: 17px;
+  margin: 24px 0 4px;
+}
+.rbr-list {
+  list-style: none;
+  margin: 8px 0 20px;
+  padding: 0;
+  border-top: 2px solid var(--ink);
+}
+.rbr {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 0;
+}
+.rbr.own {
+  border-left: 4px solid var(--ink);
+  padding-left: 8px;
+}
+.rbr.has-error {
+  border-left: 4px solid var(--red);
+  padding-left: 8px;
+}
+.rbr-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+}
+.rbr-head .two-line {
+  flex: 1;
+  min-width: 0;
+}
+.rbr-body {
+  padding: 4px 0 12px;
+}
+.facility-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+}
+.filters .flt-wide {
+  grid-column: 1 / -1;
+}
+.filters .flt-wide .field {
+  margin: 0;
+}

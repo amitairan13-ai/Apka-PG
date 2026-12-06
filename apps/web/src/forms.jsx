@@ -1,6 +1,8 @@
 // Form building blocks: visible labels, help text, the error right under its field, a submit
 // button that can't be pressed twice, and the server's field messages mapped onto the fields.
 import { useRef, useState } from 'preact/hooks';
+import { Icon } from './icons.jsx';
+import { AMENITIES } from './rooms.js';
 
 export function useForm(initial) {
   const [values, setValues] = useState(initial);
@@ -252,5 +254,31 @@ export function RupeeField({ label, value, onInput, error, hint, optional, disab
         </div>
       )}
     </Field>
+  );
+}
+
+/** Tick-boxes as buttons: one press adds or removes one amenity, only for this room (or rooms). */
+export function AmenityPicker({ legend = 'In the room', value, onChange, error, names = AMENITIES, hint }) {
+  const toggle = (k) => onChange(value.includes(k) ? value.filter((x) => x !== k) : [...value, k]);
+  return (
+    <fieldset class={`field${error ? ' has-error' : ''}`}>
+      <legend>{legend}</legend>
+      {hint && <p class="hint">{hint}</p>}
+      <div class="quick">
+        {Object.entries(names).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            class={`chip pick${value.includes(k) ? ' on' : ''}`}
+            aria-pressed={value.includes(k) ? 'true' : 'false'}
+            onClick={() => toggle(k)}
+          >
+            {value.includes(k) && <Icon name="check" size={16} />}
+            {label}
+          </button>
+        ))}
+      </div>
+      {error && <p class="err">{error}</p>}
+    </fieldset>
   );
 }

@@ -42,6 +42,8 @@ export const publicProperty = (p) => ({
   unit_rate: p.unit_rate,
   gst_pct: p.gst_pct,
   first_bill_month: p.first_bill_month,
+  facilities: p.facilities,
+  facilities_note: p.facilities_note,
 });
 
 /** Everything the app needs after sign-in. */

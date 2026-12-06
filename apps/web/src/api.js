@@ -9,10 +9,11 @@ export const onSignedOut = (fn) => (signedOutListeners.add(fn), () => signedOutL
 function fieldErrors(data) {
   const out = {};
   for (const f of data?.details?.fields || []) {
-    const key = String(f.field)
-      .replace(/^(body|query|params)\./, '')
-      .split('.')[0];
+    const full = String(f.field).replace(/^(body|query|params)\./, '');
+    const key = full.split('.')[0];
     out[key] ??= f.message;
+    // Inside a list ("rooms.2.sharing") the full name says which row, for screens that show rows.
+    if (full !== key) out[full] ??= f.message;
   }
   return out;
 }

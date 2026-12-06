@@ -1,6 +1,7 @@
 // PGs of an account. Everyone sees the PGs they may open; only the owner adds or edits.
 import express from 'express';
 import { z } from 'zod';
+import { PG_FACILITIES, pickList, sameList } from '../amenities.js';
 import { audit } from '../audit.js';
 import { addMonths, todayIndia } from '../dates.js';
 import { withTransaction } from '../db/tx.js';
@@ -50,6 +51,8 @@ const editBody = z.object({
       { error: 'GST is 0, 5, 12, 18 or 28%' },
     )
     .optional(),
+  facilities: pickList(PG_FACILITIES, 'facilities').optional(),
+  facilities_note: optionalText('Other facilities', 300),
   first_bill_month: z
     .string()
     .regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/, 'Choose a month')
@@ -120,7 +123,7 @@ export function propertyRoutes({ pool }) {
         const before = await loadProperty(c, req.user, req.params.id);
         const cols = Object.keys(changes);
         const values = cols.map((k) =>
-          changes[k] === null && ['address', 'city'].includes(k) ? '' : changes[k],
+          changes[k] === null && ['address', 'city', 'facilities_note'].includes(k) ? '' : changes[k],
         );
         const set = cols.map((k, i) => `${k} = $${i + 2}`).join(', ');
         const { rows } = await c.query(
@@ -128,7 +131,9 @@ export function propertyRoutes({ pool }) {
           [before.id, ...values],
         );
         const diff = {};
-        for (const k of cols) if (before[k] !== rows[0][k]) diff[k] = { from: before[k], to: rows[0][k] };
+        for (const k of cols)
+          if (Array.isArray(before[k]) ? !sameList(before[k], rows[0][k]) : before[k] !== rows[0][k])
+            diff[k] = { from: before[k], to: rows[0][k] };
         if (Object.keys(diff).length)
           await audit(c, req, 'property.edit', { propertyId: before.id, detail: diff });
         return rows[0];
