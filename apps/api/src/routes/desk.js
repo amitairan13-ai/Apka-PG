@@ -11,7 +11,7 @@ import { inOrder, withTransaction } from '../db/tx.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { validate } from '../http/validate.js';
 import { MODES } from '../ledger.js';
-import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
+import { allowed, loadProperty, parseId, requirePermission } from '../auth/middleware.js';
 import { mobileOrEmpty, optionalText, text, uuid } from '../schemas.js';
 import { date } from '../tenantRules.js';
 import { BED_LABEL } from './dues.js';
@@ -85,9 +85,15 @@ const monthQuery = z.object({ month: z.string().regex(MONTH, 'Choose a month').o
 /** People who can be given a complaint: active staff of this PG, and the owner. */
 async function assignees(db, p) {
   const { rows } = await db.query(
-    `SELECT u.id, u.name, u.role FROM users u
+    `SELECT u.id, u.name,
+            CASE WHEN u.role = 'owner' THEN 'owner'
+                 ELSE (SELECT pa.role FROM property_access pa WHERE pa.user_id = u.id
+                          AND (pa.property_id = $2 OR pa.property_id IS NULL)
+                        ORDER BY pa.property_id NULLS LAST LIMIT 1) END AS role
+       FROM users u
       WHERE u.account_id = $1 AND u.active
-        AND (u.role = 'owner' OR EXISTS (SELECT 1 FROM user_properties up WHERE up.user_id = u.id AND up.property_id = $2))
+        AND (u.role = 'owner' OR EXISTS (SELECT 1 FROM property_access pa WHERE pa.user_id = u.id
+                                          AND (pa.property_id = $2 OR pa.property_id IS NULL)))
       ORDER BY u.role = 'owner' DESC, lower(u.name)`,
     [p.account_id, p.id],
   );
@@ -425,7 +431,7 @@ export function deskRoutes({ pool }) {
     validate({ body: expenseBody }),
     async (req, res) => {
       const b = req.valid.body;
-      checkEntryDate(req.user.role, b.date);
+      checkEntryDate(allowed(req, 'money.backdate'), b.date);
       const out = await tx(async (c) => {
         const p = await pg(c, req);
         // Same key again (a double tap or a retry after a timeout): give back the first one.

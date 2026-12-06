@@ -17,6 +17,7 @@ const SHOTS = path.join(ROOT, 'e2e', 'screenshots');
 const PHONE = { width: 390, height: 844 };
 const LAPTOP = { width: 1280, height: 800 };
 const PASSWORD = 'Ghar#Pg2026';
+const FOUNDER_MOBILE = '9811100000';
 
 let db;
 let server;
@@ -39,6 +40,8 @@ before(async () => {
       JWT_SECRET: TEST_SECRET,
       PORT: String(port),
       SIGNUPS_PER_IP_PER_HOUR: '1000',
+      FOUNDER_MOBILE: FOUNDER_MOBILE,
+      FOUNDER_PASSWORD: PASSWORD + 'F',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -158,8 +161,8 @@ test('phone: owner signs up, adds a PG and a caretaker; the caretaker sees only 
 
   // Settings via More → add a second PG.
   await menu(page).getByRole('link', { name: 'More' }).click();
-  await page.getByRole('main').getByRole('link', { name: 'PG, staff & settings' }).click();
-  await heading(page, 'PG, staff & settings').waitFor();
+  await page.getByRole('main').getByRole('link', { name: 'PG, team & settings' }).click();
+  await heading(page, 'PG, team & settings').waitFor();
   assert.equal(await menu(page).getByRole('link', { name: 'More' }).getAttribute('aria-current'), 'page');
   await page.getByRole('link', { name: 'Add PG' }).click();
   await heading(page, 'Add a PG').waitFor();
@@ -171,7 +174,7 @@ test('phone: owner signs up, adds a PG and a caretaker; the caretaker sees only 
   await noA11yProblems(page, 'add PG form');
   await page.getByRole('button', { name: 'Add PG' }).click();
   await page.getByText('PG added').waitFor();
-  await heading(page, 'PG, staff & settings').waitFor();
+  await heading(page, 'PG, team & settings').waitFor();
 
   // The header now has a PG switcher.
   const switcher = page.getByLabel('Current PG');
@@ -181,21 +184,30 @@ test('phone: owner signs up, adds a PG and a caretaker; the caretaker sees only 
   await switcher.selectOption({ label: 'Shanti PG' });
   await heading(page, 'Shanti PG').waitFor();
 
-  // Add a caretaker for Shanti PG only.
-  await page.goto(base + '/settings/staff/new');
-  await heading(page, 'Add staff').waitFor();
+  // Add a caretaker for Shanti PG only (Settings → Team & access → Add person).
+  await page.goto(base + '/settings/team');
+  await heading(page, 'Team & access').waitFor();
+  await page.getByRole('link', { name: 'Add person' }).click();
+  await heading(page, 'Add a person').waitFor();
   const careMobile = newMobile();
   await page.getByLabel('Name', { exact: true }).fill('Sunil Caretaker');
   await page.getByLabel('Mobile number').fill(careMobile);
-  await page.getByRole('radio', { name: /Caretaker/ }).check();
+  assert.equal(await page.getByRole('checkbox', { name: 'Shanti PG' }).isChecked(), true, 'current PG ready');
+  assert.equal(await page.getByRole('checkbox', { name: 'Green Valley PG' }).isChecked(), false);
+  assert.equal(
+    await page.getByRole('radio', { name: 'Caretaker' }).getAttribute('aria-checked'),
+    'true',
+    'caretaker by default',
+  );
+  await page.getByRole('radio', { name: 'I’ll set a password now' }).check();
   await page.getByLabel('Their password').fill(PASSWORD);
-  await noA11yProblems(page, 'add staff form');
+  await noA11yProblems(page, 'add person form');
   await page.screenshot({ path: path.join(SHOTS, 'phone-add-staff.png'), fullPage: true });
-  await page.getByRole('button', { name: 'Add staff' }).click();
+  await page.getByRole('button', { name: 'Add person' }).click();
   await page.getByText('Sunil Caretaker added').waitFor();
   await page.getByRole('link', { name: /Sunil Caretaker/ }).waitFor();
-  await noSidewaysScroll(page, 'settings');
-  await noA11yProblems(page, 'settings');
+  await noSidewaysScroll(page, 'team');
+  await noA11yProblems(page, 'team');
   await page.screenshot({ path: path.join(SHOTS, 'phone-settings.png'), fullPage: true });
 
   // Sign out.
@@ -218,22 +230,22 @@ test('phone: owner signs up, adds a PG and a caretaker; the caretaker sees only 
   assert.equal(await page.getByLabel('Current PG').count(), 0, 'one PG → no switcher');
   await menu(page).getByRole('link', { name: 'More' }).click();
   await heading(page, 'More').waitFor();
-  assert.equal(await page.getByRole('main').getByRole('link', { name: 'PG, staff & settings' }).count(), 0);
-  await page.goto(base + '/settings/staff/new');
-  await page.getByText('Only the PG owner can change settings').waitFor();
+  assert.equal(await page.getByRole('main').getByRole('link', { name: 'PG, team & settings' }).count(), 0);
+  await page.goto(base + '/settings/team/new');
+  await page.getByText('You don’t have access to settings').waitFor();
 
   // The owner switches the caretaker off (from another phone); the caretaker is signed out.
   const owner = await open(PHONE);
   await signIn(owner.page, ownerMobile);
   await heading(owner.page, 'Green Valley PG').waitFor(); // new phone: first PG by name
-  await owner.page.goto(base + '/settings');
+  await owner.page.goto(base + '/settings/team');
   await owner.page.getByRole('link', { name: /Sunil Caretaker/ }).click();
   await heading(owner.page, 'Sunil Caretaker').waitFor();
-  await noA11yProblems(owner.page, 'staff edit');
+  await noA11yProblems(owner.page, 'person edit');
   await owner.page.screenshot({ path: path.join(SHOTS, 'phone-staff-edit.png'), fullPage: true });
-  await owner.page.getByRole('button', { name: 'Switch off this login' }).click();
-  await owner.page.getByRole('button', { name: 'Yes, switch off' }).click();
-  await owner.page.getByText(/switched off and signed out/).waitFor();
+  await owner.page.getByRole('button', { name: 'Switch off Sunil Caretaker' }).click();
+  await owner.page.getByRole('button', { name: 'Switch off', exact: true }).click();
+  await owner.page.getByText('Sunil Caretaker switched off').waitFor();
   await owner.context.close();
 
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -254,17 +266,17 @@ test('laptop: side menu, owner settings, focus follows navigation, skip link', a
   await noA11yProblems(page, 'laptop home');
   await page.screenshot({ path: path.join(SHOTS, 'laptop-home.png') });
 
-  await side.getByRole('link', { name: 'PG, staff & settings' }).click();
-  await heading(page, 'PG, staff & settings').waitFor();
+  await side.getByRole('link', { name: 'PG, team & settings' }).click();
+  await heading(page, 'PG, team & settings').waitFor();
   assert.equal(
     await page.evaluate(() => document.activeElement?.textContent),
-    'PG, staff & settings',
+    'PG, team & settings',
     'focus moves to the new screen’s heading',
   );
   await page.getByRole('link', { name: /^Lotus Girls PG/ }).click();
   await heading(page, 'Lotus Girls PG').waitFor();
   assert.equal(
-    await side.getByRole('link', { name: 'PG, staff & settings' }).getAttribute('aria-current'),
+    await side.getByRole('link', { name: 'PG, team & settings' }).getAttribute('aria-current'),
     'page',
     'parent stays highlighted',
   );
@@ -285,7 +297,7 @@ test('laptop: side menu, owner settings, focus follows navigation, skip link', a
   assert.equal(await page.getByRole('button', { name: 'Gym' }).getAttribute('aria-pressed'), 'false');
   assert.equal(await page.getByLabel('Other facilities').inputValue(), 'Veg meals 3 times a day');
   await page.goto(base + '/settings');
-  await heading(page, 'PG, staff & settings').waitFor();
+  await heading(page, 'PG, team & settings').waitFor();
   await page.screenshot({ path: path.join(SHOTS, 'laptop-settings.png') });
 
   await page.goto(base + '/');
@@ -310,7 +322,7 @@ test('theme: light → dark, remembered after reload, still accessible', async (
   await noA11yProblems(page, 'dark home');
   await page.screenshot({ path: path.join(SHOTS, 'phone-home-dark.png') });
   await page.goto(base + '/settings');
-  await heading(page, 'PG, staff & settings').waitFor();
+  await heading(page, 'PG, team & settings').waitFor();
   await noA11yProblems(page, 'dark settings');
   await page.getByRole('button', { name: /^Theme:/ }).click(); // dark → same as phone
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), undefined);
@@ -528,12 +540,13 @@ test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only
 
   // A caretaker sees the bed map but no setup.
   const care = newMobile();
-  await page.goto(base + '/settings/staff/new');
-  await heading(page, 'Add staff').waitFor();
+  await page.goto(base + '/settings/team/new');
+  await heading(page, 'Add a person').waitFor();
   await page.getByLabel('Name').fill('Raju');
   await page.getByLabel('Mobile number').fill(care);
+  await page.getByRole('radio', { name: 'I’ll set a password now' }).check();
   await page.getByLabel('Their password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Add staff' }).click();
+  await page.getByRole('button', { name: 'Add person' }).click();
   await page.getByText('Raju added').waitFor();
 
   const staff = await open(PHONE);
@@ -551,7 +564,7 @@ test('rooms & beds: owner sets up floors and rooms, uses the bed map; staff only
   );
   await staff.page.goto(base + '/settings/rooms');
   await heading(staff.page, 'Rooms & beds').waitFor();
-  await staff.page.getByText('Only the PG owner can change settings').waitFor();
+  await staff.page.getByText('You don’t have access to settings').waitFor();
 
   // Laptop view of the bed map.
   const lap = await open(LAPTOP);
@@ -759,7 +772,7 @@ test('tenants: add in steps (draft kept), photo, booking from the bed map, shift
   assert.equal(await staff.page.getByLabel('Rent per month').isDisabled(), true);
   assert.equal(await staff.page.getByLabel('Monthly discount').count(), 0);
   await staff.page.goto(base + '/tenants/import');
-  await staff.page.getByText('Only the PG owner can change settings').waitFor();
+  await staff.page.getByText('You don’t have access to settings').waitFor();
 
   for (const p of [problems, staff.problems]) assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), staff.context.close()]);
@@ -1616,7 +1629,8 @@ test('every screen at 390 px, light and dark: no sideways scroll, no accessibili
     '/activity',
     '/settings',
     `/settings/pgs/${pid}`,
-    '/settings/staff/new',
+    '/settings/team',
+    '/settings/team/new',
     '/settings/rooms',
     '/settings/rooms/new',
     '/account',
@@ -1647,4 +1661,159 @@ test('every screen at 390 px, light and dark: no sideways scroll, no accessibili
   assert.deepEqual(problems, [], 'no console errors on any screen');
   await context.close();
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('team & All PGs & founder: copy settings, All PGs, invite on WhatsApp, join, archive, pause', async () => {
+  const { context, page, problems } = await open(PHONE);
+  page.on('dialog', (d) => d.accept());
+  const ownerMobile = await signUp(page, { name: 'Asha Owner', pg: 'Rose PG' });
+
+  // A second PG, copying Rose PG's settings.
+  await page.goto(base + '/settings/pgs/new');
+  await heading(page, 'Add a PG').waitFor();
+  await page.getByLabel('PG name').fill('Lily PG');
+  await page.getByLabel('Copy settings from').selectOption({ label: 'Rose PG' });
+  await noA11yProblems(page, 'add PG with copy');
+  await page.getByRole('button', { name: 'Add PG' }).click();
+  await page.getByText('PG added').waitFor();
+
+  // All PGs: totals, a card per PG, search; tapping a card opens that PG.
+  await page.getByLabel('Current PG').selectOption({ label: 'All PGs' });
+  await heading(page, 'All PGs').waitFor();
+  await page.getByRole('button', { name: /^Lily PG/ }).waitFor();
+  await page.getByText('Nothing needs attention in any PG.').waitFor();
+  await noSidewaysScroll(page, 'all PGs');
+  await noA11yProblems(page, 'all PGs');
+  await shot(page, 'phone-all-pgs.png');
+  await page.getByLabel('Find a tenant in any PG').fill('zz');
+  await page.getByText('Nobody found').waitFor();
+  // A screen that works in one PG asks which one first.
+  await menu(page).getByRole('link', { name: 'Tenants' }).click();
+  await heading(page, 'Tenants: which PG?').waitFor();
+  await noA11yProblems(page, 'which PG');
+  await page.getByRole('button', { name: /^Rose PG/ }).click();
+  await heading(page, 'Tenants').waitFor();
+  assert.equal(
+    await page
+      .getByLabel('Current PG')
+      .inputValue()
+      .then((v) => v.length > 10),
+    true,
+  );
+  await page.getByLabel('Current PG').selectOption({ label: 'All PGs' });
+  await heading(page, 'All PGs').waitFor();
+  await page.reload();
+  await heading(page, 'All PGs').waitFor(); // remembered on this phone
+  await page.getByRole('button', { name: /^Rose PG/ }).click();
+  await heading(page, 'Rose PG').waitFor();
+
+  // Team & access: a manager in Rose PG who is also a custom role in Lily PG, invited on WhatsApp.
+  await page.goto(base + '/settings/team/new');
+  await heading(page, 'Add a person').waitFor();
+  const meena = newMobile();
+  await page.getByLabel('Name', { exact: true }).fill('Meena Manager');
+  await page.getByLabel('Mobile number').fill(meena);
+  await page
+    .getByRole('radiogroup', { name: 'Role in Rose PG' })
+    .getByRole('radio', { name: 'Manager' })
+    .click();
+  await page.getByRole('checkbox', { name: 'Lily PG' }).check();
+  await page
+    .getByRole('group', { name: 'Lily PG' })
+    .getByRole('button', { name: /Change what they can do/ })
+    .click();
+  await page.getByRole('switch', { name: 'Expenses in Lily PG', exact: true }).check();
+  assert.equal(
+    await page
+      .getByRole('radiogroup', { name: 'Role in Lily PG' })
+      .getByRole('radio', { name: 'Custom' })
+      .getAttribute('aria-checked'),
+    'true',
+    'a changed preset shows as Custom',
+  );
+  await noA11yProblems(page, 'add person with switches');
+  await shot(page, 'phone-add-person.png');
+  await page.getByRole('button', { name: 'Add and get the invite link' }).click();
+  await heading(page, 'Meena Manager added').waitFor();
+  const wa = await page.getByRole('link', { name: 'Send on WhatsApp' }).getAttribute('href');
+  assert.ok(wa.startsWith(`https://wa.me/91${meena}?text=`), wa);
+  const link = decodeURIComponent(wa.split('text=')[1]).match(/https?:\/\/\S+\/join\/[\w-]+/)[0];
+  await noA11yProblems(page, 'invite share');
+  await shot(page, 'phone-invite.png');
+  await page.goto(base + '/settings/team');
+  await page.getByText('Invite sent').waitFor();
+  await noA11yProblems(page, 'team list');
+  await shot(page, 'phone-team.png');
+
+  // Meena opens the link on her phone, sets a password, and sees only what she may.
+  const m = await open(PHONE);
+  await m.page.goto(link);
+  await heading(m.page, 'Join Rose PG').waitFor();
+  await noA11yProblems(m.page, 'join');
+  await shot(m.page, 'phone-join.png');
+  await m.page.getByLabel('Choose a password').fill(PASSWORD);
+  await m.page.getByLabel('Type it again').fill(PASSWORD + 'x');
+  await m.page.getByRole('button', { name: 'Join and sign in' }).click();
+  await m.page.getByText('The two passwords are different').waitFor();
+  await m.page.getByLabel('Type it again').fill(PASSWORD);
+  await m.page.getByRole('button', { name: 'Join and sign in' }).click();
+  await m.page.getByLabel('Current PG').waitFor();
+  await menu(m.page).getByRole('link', { name: 'More' }).click();
+  await heading(m.page, 'More').waitFor();
+  assert.equal(await m.page.getByRole('main').getByRole('link', { name: 'PG, team & settings' }).count(), 0);
+  await m.page.goto(link);
+  await heading(m.page, 'You’ve already joined').waitFor();
+  await m.context.close();
+
+  // Archive Lily PG (empty): read-only, out of All PGs; then restore.
+  await page.goto(base + '/settings');
+  await page.getByRole('link', { name: /^Lily PG/ }).click();
+  await heading(page, 'Lily PG').waitFor();
+  await page.getByRole('button', { name: 'Archive Lily PG' }).click();
+  await page.getByRole('button', { name: 'Archive', exact: true }).click();
+  await page.getByText('Lily PG archived').waitFor();
+  await page
+    .getByText('Lily PG is archived: you can look, but nothing can be changed.')
+    .first()
+    .waitFor({ state: 'attached' })
+    .catch(() => {});
+  assert.equal(await page.getByLabel('Current PG').locator('option', { hasText: 'All PGs' }).count(), 0);
+  await page.getByRole('button', { name: 'Restore Lily PG' }).click();
+  await page.getByText('Lily PG is back').waitFor();
+
+  // Founder panel: separate sign-in; pausing makes the customer read-only.
+  const f = await open(LAPTOP);
+  f.page.on('dialog', (d) => d.accept());
+  await f.page.goto(base + '/founder');
+  await heading(f.page, 'Founder sign-in').waitFor();
+  await noA11yProblems(f.page, 'founder sign-in');
+  await f.page.getByLabel('Mobile number').fill(FOUNDER_MOBILE);
+  await f.page.getByLabel('Password', { exact: true }).fill(PASSWORD + 'F');
+  await f.page.getByRole('button', { name: 'Sign in' }).click();
+  await heading(f.page, 'Customers').waitFor();
+  await noA11yProblems(f.page, 'founder customers');
+  await f.page.getByLabel('Search').fill(ownerMobile.slice(-6));
+  await f.page.getByRole('link', { name: /Rose PG/ }).click();
+  await heading(f.page, 'Rose PG').waitFor();
+  await f.page.getByText('Trial · 30 days left').first().waitFor();
+  await noA11yProblems(f.page, 'founder account');
+  await shot(f.page, 'laptop-founder-account.png');
+  await f.page.getByRole('button', { name: 'Paused' }).click();
+  await f.page.getByText('Plan: Paused').waitFor();
+  await f.page.goto(base + '/founder');
+  await shot(f.page, 'laptop-founder.png');
+
+  await page.goto(base + '/');
+  await page.getByText(/Your Apka PG account is paused/).waitFor();
+  await noA11yProblems(page, 'paused banner');
+  await f.page.goto(base + '/founder');
+  await f.page
+    .getByRole('link', { name: /Rose PG/ })
+    .first()
+    .click();
+  await f.page.getByRole('button', { name: 'Paying' }).click();
+  await f.page.getByText('Plan: Paying').waitFor();
+
+  for (const p of [problems, f.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), f.context.close()]);
 });

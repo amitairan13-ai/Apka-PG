@@ -5,12 +5,13 @@ import { audit } from '../audit.js';
 import { withTransaction } from '../db/tx.js';
 import { AppError, conflict } from '../http/errors.js';
 import { validate } from '../http/validate.js';
-import { listProperties, requireUser } from '../auth/middleware.js';
+import { accessFor, hasAnywhere, listProperties, requireUser, userFromSession } from '../auth/middleware.js';
 import { burnTime, hashPassword, verifyPassword } from '../auth/password.js';
-import { permissionsFor } from '../auth/permissions.js';
+import { OWNER_ONLY } from '../auth/permissions.js';
 import {
   clearSessionCookie,
   createSession,
+  findSession,
   revokeSession,
   revokeUserSessions,
   setSessionCookie,
@@ -46,15 +47,51 @@ export const publicProperty = (p) => ({
   facilities_note: p.facilities_note,
 });
 
-/** Everything the app needs after sign-in. */
+const DAY = 24 * 60 * 60 * 1000;
+
+/** Everything the app needs after sign-in: who, which PGs, and what they may do in each one. */
 export async function profile(db, user) {
   const properties = await listProperties(db, user);
+  const pgs = properties.map((p) => {
+    const a = accessFor(user, p.id);
+    return {
+      ...publicProperty(p),
+      archived: Boolean(p.archived_at),
+      role: a.role,
+      permissions: [...a.perms],
+    };
+  });
+  const roles = [...new Set(pgs.map((p) => p.role))];
   return {
-    user: { id: user.id, name: user.name, mobile: user.mobile, role: user.role },
-    account: { business_name: user.businessName },
-    properties: properties.map(publicProperty),
-    permissions: permissionsFor(user.role),
+    user: {
+      id: user.id,
+      name: user.name,
+      mobile: user.mobile,
+      is_owner: user.isOwner,
+      role: user.isOwner ? 'owner' : roles.length === 1 ? roles[0] : roles.length ? 'mixed' : 'none',
+    },
+    account: {
+      business_name: user.businessName,
+      plan: user.plan,
+      trial_days_left:
+        user.plan === 'trial'
+          ? Math.max(0, Math.ceil((new Date(user.trialEndsAt).getTime() - Date.now()) / DAY))
+          : null,
+    },
+    properties: pgs,
+    // Not tied to one PG: owner-only actions, and Team & access for whoever may manage some team.
+    permissions: [
+      ...(user.isOwner ? OWNER_ONLY : []),
+      ...(hasAnywhere(user, 'team.manage') ? ['team.manage'] : []),
+    ],
   };
+}
+
+/** Signs in on this connection: a new session, and the person exactly as later requests see them. */
+export async function startSession(c, req, userId) {
+  const token = await createSession(c, { userId, userAgent: req.get('user-agent'), ip: req.ip });
+  await c.query('UPDATE users SET last_login_at = now() WHERE id = $1', [userId]);
+  return { token, user: userFromSession(await findSession(c, token)) };
 }
 
 const signupBody = z.object({
@@ -101,16 +138,7 @@ export function authRoutes({ pool, config }) {
           'INSERT INTO properties (account_id, name, city) VALUES ($1, $2, $3) RETURNING id',
           [accountId, b.pg_name, b.city || ''],
         );
-        const user = {
-          ...u.rows[0],
-          accountId,
-          businessName: acc.rows[0].business_name,
-        };
-        const token = await createSession(c, {
-          userId: user.id,
-          userAgent: req.get('user-agent'),
-          ip: req.ip,
-        });
+        const { token, user } = await startSession(c, req, u.rows[0].id);
         await audit(c, req, 'account.signup', {
           user,
           propertyId: p.rows[0].id,
@@ -165,9 +193,9 @@ export function authRoutes({ pool, config }) {
       throw new AppError(403, 'SWITCHED_OFF', 'Your login is switched off. Please ask the owner.');
     }
     const out = await withTransaction(pool, async (c) => {
-      const token = await createSession(c, { userId: user.id, userAgent: req.get('user-agent'), ip: req.ip });
-      await audit(c, req, 'auth.login', { user });
-      return { token, body: await profile(c, user) };
+      const { token, user: me } = await startSession(c, req, user.id);
+      await audit(c, req, 'auth.login', { user: me });
+      return { token, body: await profile(c, me) };
     });
     setSessionCookie(res, out.token, cookieOpts);
     res.json(out.body);

@@ -1,47 +1,160 @@
-// Who may do what (brief §4). The ONE place roles are decided; the server checks every request
-// against this list. Later milestones add their actions here, with a test for each role.
-export const ROLES = ['owner', 'manager', 'caretaker'];
+// Who may do what (brief Part 1 A3). The ONE place permissions are decided; the server checks every
+// request against these lists, per PG. A role is only a preset of switches: the owner can tick or
+// untick any switch, and the person then shows as "Custom".
+//
+// The primary owner has every switch in every PG, plus the owner-only actions below.
 
-const ALL = new Set(ROLES);
-const OWNER = new Set(['owner']);
-const OWNER_MANAGER = new Set(['owner', 'manager']);
+/** Every switch, grouped as the Team & access screen shows them. Order is the screen's order. */
+export const SWITCH_GROUPS = [
+  {
+    group: 'See',
+    items: [
+      ['rooms.view', 'Bed map, rooms and beds'],
+      ['tenant.view', 'Tenants and their details'],
+      ['tenant.kyc', 'Tenant ID photos (Aadhaar etc.)'],
+      ['money.view', 'Payments, receipts and deposits'],
+      ['billing.view', 'Monthly bills'],
+      ['dues.view', 'Dues list'],
+      ['desk.view', 'Front desk: complaints, visitors, notices'],
+      ['expense.view', 'Expenses'],
+      ['reports.view', 'Money totals and reports'],
+      ['activity.view', 'Activity log'],
+    ],
+  },
+  {
+    group: 'Tenants',
+    items: [
+      ['tenant.manage', 'Add and edit tenants, bookings, bed shift, notice'],
+      ['tenant.rent', 'Set a different rent or a discount'],
+      ['tenant.agreement', 'Renew or change agreements'],
+    ],
+  },
+  {
+    group: 'Money',
+    items: [
+      ['money.collect', 'Collect payments and deposits'],
+      ['money.backdate', 'Enter payments up to 60 days back (otherwise today or yesterday)'],
+      ['money.adjust', 'Charges, credits, refunds, deposit refunds'],
+      ['money.reverse', 'Reverse a payment'],
+      ['billing.meter', 'Meter readings'],
+      ['billing.generate', 'Generate bills and late fees'],
+      ['tenant.settle', 'Move-out settlement'],
+      ['tenant.unsettle', 'Undo a settlement'],
+      ['expense.manage', 'Add expenses'],
+    ],
+  },
+  {
+    group: 'Front desk',
+    items: [
+      ['desk.manage', 'Complaints, visitors and notices'],
+      ['dues.remind', 'Send rent reminders'],
+    ],
+  },
+  {
+    group: 'Setup',
+    items: [
+      ['property.edit', 'PG settings'],
+      ['rooms.manage', 'Add and change rooms and beds'],
+      ['tenant.import', 'Import tenants from Excel'],
+    ],
+  },
+  {
+    group: 'Team',
+    items: [['team.manage', 'Team & access: add people, change what they can do']],
+  },
+];
 
-export const PERMISSIONS = {
-  'property.view': ALL,
-  'property.create': OWNER,
-  'property.edit': OWNER,
-  'staff.view': OWNER,
-  'staff.manage': OWNER,
-  'rooms.view': ALL, // bed map, floors, rooms
-  'rooms.manage': OWNER, // add / edit / remove floors, rooms and beds ("setup", brief §4)
-  'tenant.view': ALL,
-  'tenant.manage': ALL, // add, edit, shift bed, cancel a booking, ID photos
-  'tenant.rent': OWNER_MANAGER, // a rent other than the room's, discounts (caretakers can't, §4)
-  'tenant.import': OWNER,
-  'money.view': ALL, // accounts, statements, receipts, payments list, deposit register
-  'money.collect': ALL, // collect payments and deposits, share receipts
-  'money.adjust': OWNER_MANAGER, // charges, credits, refund an advance, opening balances, deposit refund / keep
-  'money.reverse': OWNER_MANAGER, // reversals (caretakers can't, brief §4)
-  'billing.view': ALL, // billing screen, bills
-  'billing.meter': ALL, // meter readings (locked once billed)
-  'billing.generate': OWNER_MANAGER, // generate bills, apply late fees (caretakers can't, brief §4)
-  'tenant.settle': OWNER_MANAGER, // move-out settlement (caretakers can't, brief §4)
-  'tenant.unsettle': OWNER, // undo a settlement made by mistake
-  'tenant.agreement': OWNER_MANAGER, // renew or change an agreement
-  'dues.view': ALL, // dues list and pending paperwork
-  'dues.remind': ALL, // WhatsApp reminder, mark reminded
-  'desk.view': ALL, // complaints, visitors, notice board
-  'desk.manage': ALL,
-  'expense.view': OWNER_MANAGER, // caretakers can't (brief §4)
-  'expense.manage': OWNER_MANAGER, // add, void with a reason
-  'reports.view': OWNER_MANAGER,
-  'activity.view': OWNER_MANAGER,
+/** Every per-PG switch, in screen order. */
+export const SWITCHES = SWITCH_GROUPS.flatMap((g) => g.items.map(([k]) => k));
+const SWITCH_SET = new Set(SWITCHES);
+
+/** Only the primary owner, never a switch: adding / archiving PGs (and making admins). */
+export const OWNER_ONLY = ['property.create', 'property.archive'];
+
+/** Seeing a PG at all comes with any access to it. */
+export const ALWAYS = 'property.view';
+
+/** A switch that needs another one to be useful: ticking it ticks those too. */
+export const NEEDS = {
+  'tenant.kyc': ['tenant.view'],
+  'tenant.manage': ['tenant.view', 'rooms.view'],
+  'tenant.rent': ['tenant.manage'],
+  'tenant.agreement': ['tenant.view'],
+  'tenant.import': ['tenant.manage'],
+  'money.collect': ['money.view', 'tenant.view'],
+  'money.backdate': ['money.collect'],
+  'money.adjust': ['money.view', 'tenant.view'],
+  'money.reverse': ['money.view', 'tenant.view'],
+  'billing.meter': ['billing.view'],
+  'billing.generate': ['billing.view'],
+  'tenant.settle': ['tenant.view', 'money.view'],
+  'tenant.unsettle': ['tenant.settle'],
+  'expense.manage': ['expense.view'],
+  'desk.manage': ['desk.view'],
+  'dues.remind': ['dues.view'],
+  'rooms.manage': ['rooms.view'],
 };
 
-export function can(role, action) {
-  const allowed = PERMISSIONS[action];
-  if (!allowed) throw new Error(`Unknown permission "${action}"`); // a typo must fail loudly in tests
-  return allowed.has(role);
+/** Adds every switch the chosen ones need, and returns them in screen order (unknown keys dropped). */
+export function withNeeds(list) {
+  const set = new Set(list);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const k of [...set])
+      for (const n of NEEDS[k] || [])
+        if (!set.has(n)) {
+          set.add(n);
+          grew = true;
+        }
+  }
+  return SWITCHES.filter((k) => set.has(k));
 }
 
-export const permissionsFor = (role) => Object.keys(PERMISSIONS).filter((a) => PERMISSIONS[a].has(role));
+const SETUP_ONLY = ['property.edit', 'rooms.manage', 'tenant.import', 'team.manage', 'tenant.unsettle'];
+
+export const PRESETS = {
+  admin: SWITCHES,
+  // Everything except setup (brief §4).
+  manager: SWITCHES.filter((k) => !SETUP_ONLY.includes(k)),
+  // Overview, beds, tenants, collect payments, reminders, desk, notice (brief §4).
+  caretaker: withNeeds([
+    'rooms.view',
+    'tenant.view',
+    'tenant.kyc',
+    'tenant.manage',
+    'money.view',
+    'money.collect',
+    'billing.view',
+    'billing.meter',
+    'dues.view',
+    'dues.remind',
+    'desk.view',
+    'desk.manage',
+  ]),
+};
+
+export const ROLES = ['admin', 'manager', 'caretaker', 'custom'];
+
+const same = (a, b) => a.length === b.length && a.every((k, i) => k === b[i]);
+
+/**
+ * The role and switches to store: the chosen switches (or the role's preset), with what they need.
+ * A preset that was changed becomes "custom"; switches that match the manager or caretaker preset
+ * exactly take its name. "Admin" is only ever kept as chosen (only the primary owner can choose it).
+ */
+export function normalizeAccess(role, permissions) {
+  const perms = withNeeds(permissions ?? PRESETS[role] ?? []);
+  if (role !== 'custom' && PRESETS[role] && same(perms, PRESETS[role])) return { role, permissions: perms };
+  for (const r of ['manager', 'caretaker'])
+    if (same(perms, PRESETS[r])) return { role: r, permissions: perms };
+  return { role: 'custom', permissions: perms };
+}
+
+export const isSwitch = (k) => SWITCH_SET.has(k);
+
+/** Throws on a typo, so a wrong name fails loudly in tests instead of silently refusing. */
+export function checkAction(action) {
+  if (action !== ALWAYS && !SWITCH_SET.has(action) && !OWNER_ONLY.includes(action))
+    throw new Error(`Unknown permission "${action}"`);
+}

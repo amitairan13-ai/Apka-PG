@@ -95,6 +95,10 @@ clicks:
    - `JWT_SECRET` = `${{secret(64)}}` (Railway generates a random secret; never type your own)
    - `NODE_ENV` = `production`
    - Optional, for ID photos: the four `R2_…` values (all four or none).
+   - For your founder panel (`/founder`): `FOUNDER_MOBILE` = your 10-digit mobile and
+     `FOUNDER_PASSWORD` = a long password only you know (at least 10 characters; both or
+     neither). Optional `FOUNDER_NAME`. Changing the password here signs out every founder
+     session on the next start.
 4. App service → **Settings → Networking → Generate Domain**. Open it: `/api/health` should say
    `ok`. Migrations run each time the server starts; if one fails, the new version doesn't start
    and the old one keeps running.

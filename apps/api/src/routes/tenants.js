@@ -9,8 +9,7 @@ import { inOrder, withTransaction } from '../db/tx.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { validate } from '../http/validate.js';
 import { detectImageType, MAX_IMAGE_BYTES, stripJpegMetadata } from '../images.js';
-import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
-import { can } from '../auth/permissions.js';
+import { allowed, loadProperty, parseId, requirePermission } from '../auth/middleware.js';
 import { addEntries, balanceOf, balances, duesStates, lockTenant } from '../ledger.js';
 import { paise, text } from '../schemas.js';
 import { checkModeReference, modeField, referenceField } from './money.js';
@@ -69,8 +68,8 @@ export async function loadBed(c, propertyId, bedId) {
 }
 
 /** Caretakers use the room's rent and no discount (brief §4). */
-function checkRentRights(user, { rent, roomRent, discount, beforeRent, beforeDiscount }) {
-  if (can(user.role, 'tenant.rent')) return;
+function checkRentRights(req, { rent, roomRent, discount, beforeRent, beforeDiscount }) {
+  if (allowed(req, 'tenant.rent')) return;
   const errors = [];
   const allowedRent = beforeRent ?? roomRent;
   if (rent !== undefined && rent !== allowedRent)
@@ -267,7 +266,7 @@ export function tenantRoutes({ pool, storage }) {
         const t = await withTransaction(pool, async (c) => {
           const p = await pg(c, req);
           const bed = await loadBed(c, p.id, b.bed_id);
-          checkRentRights(req.user, {
+          checkRentRights(req, {
             rent: b.rent,
             roomRent: bed.rent_per_bed,
             discount: b.monthly_discount,
@@ -314,7 +313,7 @@ export function tenantRoutes({ pool, storage }) {
             'SELECT id, from_month, rent FROM rent_history WHERE tenant_id = $1 ORDER BY from_month',
             [before.id],
           );
-          checkRentRights(req.user, {
+          checkRentRights(req, {
             rent: changes.rent,
             discount: changes.monthly_discount,
             beforeRent: rentRows[0].rent,
@@ -462,7 +461,7 @@ export function tenantRoutes({ pool, storage }) {
         let refund = 0;
         let keep = 0;
         if (bal.deposit > 0) {
-          if (!can(req.user.role, 'money.adjust'))
+          if (!allowed(req, 'money.adjust'))
             throw new AppError(
               403,
               'NOT_ALLOWED',
@@ -590,7 +589,7 @@ export function tenantRoutes({ pool, storage }) {
     },
   );
 
-  r.get('/tenants/:tenantId/files/:fileId', requirePermission('tenant.view'), async (req, res) => {
+  r.get('/tenants/:tenantId/files/:fileId', requirePermission('tenant.kyc'), async (req, res) => {
     const p = await pg(pool, req);
     const tenant = await loadTenant(pool, p.id, req.params.tenantId);
     const { rows } = await pool.query('SELECT * FROM tenant_files WHERE id = $1 AND tenant_id = $2', [

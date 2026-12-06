@@ -1,11 +1,10 @@
-// Settings (owner only): your PGs and your staff logins.
+// Settings: your PGs (add, copy settings, archive), rooms, and Team & access.
 import { api } from '../api.js';
 import {
   AmenityPicker,
   ConfirmButton,
   FormError,
   MobileField,
-  PasswordField,
   RupeeField,
   Segmented,
   SelectField,
@@ -18,14 +17,7 @@ import { formatRupees, parseRupees, rupeesInput } from '../money.js';
 import { Link, navigate } from '../router.jsx';
 import { can, currentProperty, refresh, useSession } from '../session.js';
 import { toast } from '../toast.jsx';
-import { useLoad } from '../useLoad.js';
-import { formatMobile } from './account.jsx';
 import { FACILITIES } from '../rooms.js';
-
-const ROLE_INFO = {
-  manager: ['Manager', 'Everything except settings, rooms, staff and imports'],
-  caretaker: ['Caretaker', 'Beds, tenants, collecting payments and the front desk'],
-};
 
 export function OwnerOnly({ title = 'Settings' }) {
   return (
@@ -33,9 +25,7 @@ export function OwnerOnly({ title = 'Settings' }) {
       <h1 class="page-title" tabIndex={-1}>
         {title}
       </h1>
-      <p class="lead">
-        Only the PG owner can change settings and staff. Ask the owner if something needs changing.
-      </p>
+      <p class="lead">You don’t have access to settings. Ask the owner if something needs changing.</p>
     </>
   );
 }
@@ -59,7 +49,7 @@ export function LoadError({ error, onRetry }) {
   );
 }
 
-const lastActive = (iso) => {
+export const lastActive = (iso) => {
   if (!iso) return 'Never signed in';
   const d = new Date(iso);
   return `Last active ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`;
@@ -67,100 +57,96 @@ const lastActive = (iso) => {
 
 export function SettingsHome() {
   const s = useSession();
-  if (!can(s, 'staff.view')) return <OwnerOnly />;
-  return <SettingsLists s={s} />;
-}
-
-function SettingsLists({ s }) {
-  const staff = useLoad('/staff');
-  const pgName = (id) => s.profile.properties.find((p) => p.id === id)?.name || '';
+  const pgs = s.profile.properties;
+  const editable = pgs.filter((p) => p.permissions.includes('property.edit'));
+  const owner = can(s, 'property.create');
+  if (!owner && !editable.length && !can(s, 'team.manage') && !can(s, 'rooms.manage')) return <OwnerOnly />;
+  const active = pgs.filter((p) => !p.archived);
+  const archived = pgs.filter((p) => p.archived);
+  const row = (p) => (
+    <li key={p.id}>
+      <Link href={`/settings/pgs/${p.id}`}>
+        <Icon name="home" />
+        <span class="two-line">
+          <b>
+            {p.name} {p.archived && <span class="tag">Archived</span>}
+          </b>
+          <small class="mut">
+            {[p.city, p.upi_id && `UPI ${p.upi_id}`].filter(Boolean).join(' · ') || 'Add address and UPI ID'}
+          </small>
+        </span>
+        <Icon name="chevron" size={18} class="chev" />
+      </Link>
+    </li>
+  );
   return (
     <>
       <h1 class="page-title" tabIndex={-1}>
-        PG, staff &amp; settings
+        PG, team &amp; settings
       </h1>
-      <section aria-labelledby="pgs">
-        <div class="section-head">
-          <h2 id="pgs">Your PGs</h2>
-          <Link href="/settings/pgs/new" class="btn btn-small">
-            Add PG
-          </Link>
-        </div>
-        <ul class="menu-list">
-          {s.profile.properties.map((p) => (
-            <li key={p.id}>
-              <Link href={`/settings/pgs/${p.id}`}>
-                <Icon name="home" />
+      {(owner || editable.length > 0) && (
+        <section aria-labelledby="pgs">
+          <div class="section-head">
+            <h2 id="pgs">Your PGs</h2>
+            {owner && (
+              <Link href="/settings/pgs/new" class="btn btn-small">
+                Add PG
+              </Link>
+            )}
+          </div>
+          <ul class="menu-list">{active.filter((p) => owner || editable.includes(p)).map(row)}</ul>
+          {archived.length > 0 && owner && (
+            <details class="archived-list">
+              <summary>Archived PGs ({archived.length})</summary>
+              <ul class="menu-list">{archived.map(row)}</ul>
+            </details>
+          )}
+        </section>
+      )}
+
+      {can(s, 'rooms.manage') && (
+        <section aria-labelledby="rooms-h">
+          <div class="section-head">
+            <h2 id="rooms-h">Rooms &amp; beds</h2>
+          </div>
+          <ul class="menu-list">
+            <li>
+              <Link href="/settings/rooms">
+                <Icon name="bed" />
                 <span class="two-line">
-                  <b>{p.name}</b>
+                  <b>Floors, rooms and beds</b>
                   <small class="mut">
-                    {[p.city, p.upi_id && `UPI ${p.upi_id}`].filter(Boolean).join(' · ') ||
-                      'Add address and UPI ID'}
+                    {currentProperty(s)?.name}. Switch PG at the top to set up another.
                   </small>
                 </span>
                 <Icon name="chevron" size={18} class="chev" />
               </Link>
             </li>
-          ))}
-        </ul>
-      </section>
-
-      <section aria-labelledby="rooms-h">
-        <div class="section-head">
-          <h2 id="rooms-h">Rooms &amp; beds</h2>
-        </div>
-        <ul class="menu-list">
-          <li>
-            <Link href="/settings/rooms">
-              <Icon name="bed" />
-              <span class="two-line">
-                <b>Floors, rooms and beds</b>
-                <small class="mut">{currentProperty(s)?.name}. Switch PG at the top to set up another.</small>
-              </span>
-              <Icon name="chevron" size={18} class="chev" />
-            </Link>
-          </li>
-        </ul>
-      </section>
-
-      <section aria-labelledby="staff">
-        <div class="section-head">
-          <h2 id="staff">Staff</h2>
-          <Link href="/settings/staff/new" class="btn btn-small">
-            Add staff
-          </Link>
-        </div>
-        {staff.loading && !staff.data ? (
-          <Loading />
-        ) : staff.error ? (
-          <LoadError error={staff.error} onRetry={staff.reload} />
-        ) : staff.data.length === 0 ? (
-          <p class="empty">
-            No staff yet. Add your manager or caretaker so they can collect rent and look after tenants from
-            their own phone.
-          </p>
-        ) : (
-          <ul class="menu-list">
-            {staff.data.map((u) => (
-              <li key={u.id}>
-                <Link href={`/settings/staff/${u.id}`}>
-                  <Icon name="users" />
-                  <span class="two-line">
-                    <b>
-                      {u.name} {!u.active && <span class="tag tag-bad">Switched off</span>}
-                    </b>
-                    <small class="mut">
-                      {ROLE_INFO[u.role][0]} · {u.property_ids.map(pgName).join(', ')} ·{' '}
-                      {lastActive(u.last_active_at)}
-                    </small>
-                  </span>
-                  <Icon name="chevron" size={18} class="chev" />
-                </Link>
-              </li>
-            ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
+
+      {can(s, 'team.manage') && (
+        <section aria-labelledby="team-h">
+          <div class="section-head">
+            <h2 id="team-h">Team &amp; access</h2>
+          </div>
+          <ul class="menu-list">
+            <li>
+              <Link href="/settings/team">
+                <Icon name="users" />
+                <span class="two-line">
+                  <b>Team &amp; access</b>
+                  <small class="mut">
+                    Add your manager, caretaker or partner. Choose what each one can do.
+                  </small>
+                </span>
+                <Icon name="chevron" size={18} class="chev" />
+              </Link>
+            </li>
+          </ul>
+        </section>
+      )}
     </>
   );
 }
@@ -170,13 +156,13 @@ const shortPhone = (p) => (p ? p.slice(3) : '');
 
 export function PgForm({ id }) {
   const s = useSession();
-  if (!can(s, 'property.edit')) return <OwnerOnly />;
   const pg = id ? s.profile.properties.find((p) => p.id === id) : null;
   if (id && !pg) return <NotFoundInline what="PG" back="/settings" />;
-  return <PgFormInner key={id || 'new'} pg={pg} />;
+  if (pg ? !pg.permissions.includes('property.edit') : !can(s, 'property.create')) return <OwnerOnly />;
+  return <PgFormInner key={id || 'new'} pg={pg} s={s} />;
 }
 
-function PgFormInner({ pg }) {
+function PgFormInner({ pg, s }) {
   const f = useForm({
     name: pg?.name || '',
     address: pg?.address || '',
@@ -197,7 +183,9 @@ function PgFormInner({ pg }) {
     first_bill_month: pg?.first_bill_month || '',
     facilities: pg?.facilities || [],
     facilities_note: pg?.facilities_note || '',
+    copy_from: '',
   });
+  const others = s.profile.properties;
   const BILLING = [
     'billing_cycle',
     'due_day',
@@ -217,6 +205,7 @@ function PgFormInner({ pg }) {
       else if (!/^\d{1,3}$/.test(String(v[k]).trim())) errors[k] = 'Enter a whole number';
       else body[k] = Number(v[k]);
     }
+    if (pg || !body.copy_from) delete body.copy_from;
     if (!pg) for (const k of [...BILLING, 'facilities', 'facilities_note']) delete body[k];
     else {
       for (const k of ['due_day', 'grace_days']) {
@@ -259,6 +248,23 @@ function PgFormInner({ pg }) {
           error={f.errors.name}
           maxLength={120}
         />
+        {!pg && others.length > 0 && (
+          <SelectField
+            label="Copy settings from"
+            optional
+            value={f.values.copy_from}
+            onChange={(x) => f.setValues((o) => ({ ...o, copy_from: x }))}
+            error={f.errors.copy_from}
+            hint="Copies billing rules, notice period and facilities. Never rooms, tenants or money."
+          >
+            <option value="">Don’t copy, start fresh</option>
+            {others.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </SelectField>
+        )}
         <TextField
           label="Address"
           optional
@@ -450,230 +456,48 @@ function PgFormInner({ pg }) {
         )}
         <Submit busy={f.busy}>{pg ? 'Save changes' : 'Add PG'}</Submit>
       </form>
+      {pg && can(s, 'property.archive') && <ArchivePg pg={pg} />}
     </>
   );
 }
 
-// ── Add / edit staff ─────────────────────────────────────────────────────
-export function StaffForm({ id }) {
-  const s = useSession();
-  if (!can(s, 'staff.manage')) return <OwnerOnly />;
-  return id ? <StaffEdit id={id} s={s} /> : <StaffAdd s={s} />;
-}
-
-function RolePicker({ value, onChange, error }) {
-  return (
-    <fieldset class="field choice">
-      <legend>Role</legend>
-      {Object.entries(ROLE_INFO).map(([role, [label, info]]) => (
-        <label class="choice-opt" key={role}>
-          <input
-            type="radio"
-            name="role"
-            value={role}
-            checked={value === role}
-            onChange={() => onChange(role)}
-          />
-          <span>
-            <b>{label}</b>
-            <small class="mut">{info}</small>
-          </span>
-        </label>
-      ))}
-      {error && <p class="err">{error}</p>}
-    </fieldset>
-  );
-}
-
-function PgPicker({ properties, value, onChange, error }) {
-  const toggle = (id) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
-  return (
-    <fieldset class={`field choice${error ? ' has-error' : ''}`}>
-      <legend>PGs they can open</legend>
-      {properties.map((p) => (
-        <label class="choice-opt" key={p.id}>
-          <input type="checkbox" checked={value.includes(p.id)} onChange={() => toggle(p.id)} />
-          <span>
-            <b>{p.name}</b>
-            {p.city && <small class="mut">{p.city}</small>}
-          </span>
-        </label>
-      ))}
-      {error && <p class="err">{error}</p>}
-    </fieldset>
-  );
-}
-
-function StaffAdd({ s }) {
-  const props = s.profile.properties;
-  const f = useForm({
-    name: '',
-    mobile: '',
-    role: 'caretaker',
-    password: '',
-    property_ids: props.length === 1 ? [props[0].id] : s.propertyId ? [s.propertyId] : [],
-  });
-  return (
-    <>
-      <BackLink href="/settings" />
-      <h1 class="page-title" tabIndex={-1}>
-        Add staff
-      </h1>
-      <p class="lead">They sign in on their own phone with this mobile number and password.</p>
-      <form
-        ref={f.formRef}
-        class="form"
-        noValidate
-        onSubmit={f.submit(
-          (v) => api('POST', '/staff', v),
-          (d) => {
-            toast(`${d.name} added. Share their password with them.`);
-            navigate('/settings');
-          },
-        )}
-      >
-        <FormError error={f.formError} />
-        <TextField
-          label="Name"
-          value={f.values.name}
-          onInput={f.set('name')}
-          error={f.errors.name}
-          maxLength={80}
-        />
-        <MobileField
-          value={f.values.mobile}
-          onInput={f.set('mobile')}
-          error={f.errors.mobile}
-          autoComplete="off"
-        />
-        <RolePicker
-          value={f.values.role}
-          onChange={(role) => f.setValues((o) => ({ ...o, role }))}
-          error={f.errors.role}
-        />
-        <PgPicker
-          properties={props}
-          value={f.values.property_ids}
-          onChange={(ids) => f.setValues((o) => ({ ...o, property_ids: ids }))}
-          error={f.errors.property_ids}
-        />
-        <PasswordField
-          label="Their password"
-          value={f.values.password}
-          onInput={f.set('password')}
-          error={f.errors.password}
-          autoComplete="new-password"
-          hint="At least 8 characters. They can change it after signing in."
-        />
-        <Submit busy={f.busy}>Add staff</Submit>
-      </form>
-    </>
-  );
-}
-
-function StaffEdit({ id, s }) {
-  const st = useLoad(`/staff/${id}`);
-  if (st.loading && !st.data) return <Loading />;
-  if (st.status === 404) return <NotFoundInline what="Staff member" back="/settings" />;
-  if (st.error) return <LoadError error={st.error} onRetry={st.reload} />;
-  return <StaffEditInner key={st.data.id} u={st.data} s={s} reload={st.reload} />;
-}
-
-function StaffEditInner({ u, s, reload }) {
-  const f = useForm({ name: u.name, role: u.role, property_ids: u.property_ids });
-  const pw = useForm({ new_password: '' });
-  const setActive = async (active) => {
-    const r = await api('PATCH', `/staff/${u.id}`, { active });
-    if (r.ok) {
-      toast(active ? `${u.name} can sign in again` : `${u.name} is switched off and signed out`);
-      reload();
-    } else toast(r.error, { tone: 'bad' });
+/** Archive (read-only, out of the totals, history kept) or restore a PG. Owner only. */
+function ArchivePg({ pg }) {
+  const act = async (what) => {
+    const r = await api('POST', `/properties/${pg.id}/${what}`);
+    if (!r.ok) return toast(r.error, { tone: 'bad', ms: 6000 });
+    await refresh();
+    toast(what === 'archive' ? `${pg.name} archived` : `${pg.name} is back`);
   };
   return (
-    <>
-      <BackLink href="/settings" />
-      <h1 class="page-title" tabIndex={-1}>
-        {u.name}
-      </h1>
-      <p class="lead">
-        {formatMobile(u.mobile)} {!u.active && <span class="tag tag-bad">Switched off</span>}
-      </p>
-      <form
-        ref={f.formRef}
-        class="form"
-        noValidate
-        onSubmit={f.submit(
-          (v) => api('PATCH', `/staff/${u.id}`, v),
-          () => {
-            toast('Saved');
-            reload();
-          },
-        )}
-      >
-        <FormError error={f.formError} />
-        <TextField
-          label="Name"
-          value={f.values.name}
-          onInput={f.set('name')}
-          error={f.errors.name}
-          maxLength={80}
-        />
-        <RolePicker
-          value={f.values.role}
-          onChange={(role) => f.setValues((o) => ({ ...o, role }))}
-          error={f.errors.role}
-        />
-        <PgPicker
-          properties={s.profile.properties}
-          value={f.values.property_ids}
-          onChange={(ids) => f.setValues((o) => ({ ...o, property_ids: ids }))}
-          error={f.errors.property_ids}
-        />
-        {f.values.role !== u.role && (
-          <p class="hint">Changing the role signs them out; they sign in again.</p>
-        )}
-        <Submit busy={f.busy}>Save changes</Submit>
-      </form>
-
-      <h2>Reset password</h2>
-      <form
-        ref={pw.formRef}
-        class="form"
-        noValidate
-        onSubmit={pw.submit(
-          (v) => api('POST', `/staff/${u.id}/reset-password`, v),
-          () => {
-            pw.setValues({ new_password: '' });
-            toast(`Password reset. ${u.name} is signed out — share the new password with them.`);
-          },
-        )}
-      >
-        <FormError error={pw.formError} />
-        <PasswordField
-          label="New password"
-          value={pw.values.new_password}
-          onInput={pw.set('new_password')}
-          error={pw.errors.new_password}
-          autoComplete="new-password"
-        />
-        <Submit busy={pw.busy}>Reset password</Submit>
-      </form>
-
-      <h2>Access</h2>
-      {u.active ? (
-        <ConfirmButton
-          confirmText={`Switch off ${u.name}? They are signed out at once and can’t sign in until you switch them on.`}
-          yes="Yes, switch off"
-          onConfirm={() => setActive(false)}
-        >
-          Switch off this login
-        </ConfirmButton>
+    <section class="danger-zone" aria-labelledby="archive-h">
+      <h2 id="archive-h">{pg.archived ? 'This PG is archived' : 'Archive this PG'}</h2>
+      {pg.archived ? (
+        <>
+          <p class="mut">
+            Nothing can be changed in it, and it isn’t counted in All PGs. Its tenants, receipts and bills are
+            all kept.
+          </p>
+          <button type="button" class="btn btn-outline" onClick={() => act('restore')}>
+            Restore {pg.name}
+          </button>
+        </>
       ) : (
-        <button type="button" class="btn btn-outline" onClick={() => setActive(true)}>
-          Switch on again
-        </button>
+        <>
+          <p class="mut">
+            For a PG you’ve closed. Nothing is deleted: its history stays and you can restore it any time.
+            Only possible when nobody stays there and no money is still open.
+          </p>
+          <ConfirmButton
+            confirmText={`Archive ${pg.name}? Nothing can be changed in it until you restore it.`}
+            yes="Archive"
+            onConfirm={() => act('archive')}
+          >
+            Archive {pg.name}
+          </ConfirmButton>
+        </>
       )}
-    </>
+    </section>
   );
 }
 

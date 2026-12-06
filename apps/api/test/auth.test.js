@@ -26,7 +26,7 @@ test('sign up: creates account, owner and first PG, and signs in with a safe coo
   assert.equal(r.body.user.role, 'owner');
   assert.equal(r.body.properties.length, 1);
   assert.equal(r.body.properties[0].name, 'Shanti PG');
-  assert.ok(r.body.permissions.includes('staff.manage'));
+  assert.ok(r.body.permissions.includes('team.manage'));
   const cookie = r.headers.getSetCookie()[0];
   assert.match(cookie, /^apka_sid=/);
   assert.match(cookie, /HttpOnly/i);

@@ -10,9 +10,8 @@ import { inOrder, withTransaction } from '../db/tx.js';
 import { badRequest, conflict, notFound } from '../http/errors.js';
 import { validate } from '../http/validate.js';
 import { balances, duesStates, lockTenant, MODES } from '../ledger.js';
-import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
+import { allowed, loadProperty, parseId, requirePermission } from '../auth/middleware.js';
 import { bedStatuses } from '../beds.js';
-import { can } from '../auth/permissions.js';
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const REMIND_AGAIN_SECONDS = 60; // a double tap records one reminder, not two
@@ -136,6 +135,119 @@ const activityQuery = z.object({
     .optional(),
 });
 
+/**
+ * One PG's Home summary. The All PGs dashboard adds these up, so its totals are always exactly
+ * the sum of the PGs (brief B4.2).
+ */
+export async function pgOverview(pool, p, money, today = todayIndia()) {
+  const ym = today.slice(0, 7);
+  const [beds, dues, collected, billed, depositRows, coming, complaints, notice] = await inOrder([
+    () => bedStatuses(pool, p.id, today),
+    () => duesList(pool, p, today),
+    () => collectedByMonth(pool, p.id, ym, ym),
+    () => billedByMonth(pool, p.id, ym, ym),
+    () =>
+      pool.query(
+        `SELECT coalesce(sum(amount), 0)::bigint AS held FROM ledger WHERE property_id = $1 AND bucket = 'deposit'`,
+        [p.id],
+      ),
+    () =>
+      pool.query(
+        `SELECT t.id, t.name, t.move_in, t.expected_out, t.agreement_type, t.agreement_end, t.notice_date,
+                ${BED_LABEL} AS bed_label
+           FROM tenants t
+          WHERE t.property_id = $1 AND t.status = 'active'
+            AND (t.notice_date IS NOT NULL OR t.move_in > $2
+                 OR (t.agreement_type = 'yearly' AND t.agreement_end <= $3::date))`,
+        [p.id, today, addDays(today, 45)],
+      ),
+    () =>
+      pool.query(
+        `SELECT c.id, c.category, c.description, c.status, c.created_at, r.room_no
+           FROM complaints c LEFT JOIN rooms r ON r.id = c.room_id
+          WHERE c.property_id = $1 AND c.status <> 'resolved' ORDER BY c.created_at`,
+        [p.id],
+      ),
+    () =>
+      pool.query(
+        `SELECT id, body, posted_at FROM board_notices WHERE property_id = $1 AND removed_at IS NULL
+          ORDER BY posted_at DESC LIMIT 1`,
+        [p.id],
+      ),
+  ]);
+  const { rows: bedRows } = await pool.query(
+    `SELECT count(*)::int AS n FROM beds b JOIN rooms r ON r.id = b.room_id
+      WHERE b.property_id = $1 AND NOT b.archived AND NOT r.archived`,
+    [p.id],
+  );
+  const st = [...beds.values()];
+  const occupied = st.filter((b) => b.status === 'occupied' || b.status === 'notice').length;
+  const booked = st.filter((b) => b.status === 'booked').length;
+  const total = bedRows[0].n;
+  const events = coming.rows
+    .map((t) => {
+      if (t.notice_date)
+        return { id: t.id, name: t.name, bed_label: t.bed_label, kind: 'leaving', date: t.expected_out };
+      if (t.move_in > today)
+        return { id: t.id, name: t.name, bed_label: t.bed_label, kind: 'moving_in', date: t.move_in };
+      return {
+        id: t.id,
+        name: t.name,
+        bed_label: t.bed_label,
+        kind: 'agreement_ends',
+        date: t.agreement_end,
+      };
+    })
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  return {
+    today,
+    month: ym,
+    month_name: monthName(ym),
+    beds: {
+      total,
+      occupied,
+      booked,
+      vacant: Math.max(total - occupied - booked, 0),
+      on_notice: st.filter((b) => b.status === 'notice').length,
+      pct: total ? Math.round((occupied / total) * 100) : 0,
+    },
+    money: money
+      ? {
+          collected: collected.get(ym) || 0,
+          billed: billed.get(ym) || 0,
+          outstanding: dues.reduce((s, t) => s + t.dues, 0),
+          deposits_held: Number(depositRows.rows[0].held),
+          overdue: dues.filter((t) => t.past_grace).length,
+          with_dues: dues.length,
+        }
+      : null,
+    top_dues: money
+      ? dues
+          .slice()
+          .sort((a, b) => b.dues - a.dues)
+          .slice(0, 6)
+          .map(({ id, name, dues: d, bed_label, past_grace }) => ({
+            id,
+            name,
+            dues: d,
+            bed_label,
+            past_grace,
+          }))
+      : [],
+    coming_up: events.slice(0, 8),
+    counts: {
+      leaving: events.filter((e) => e.kind === 'leaving').length,
+      moving_in: events.filter((e) => e.kind === 'moving_in').length,
+      agreement_ends: events.filter((e) => e.kind === 'agreement_ends').length,
+    },
+    open_complaints: {
+      count: complaints.rows.length,
+      list: complaints.rows.slice(0, 6),
+    },
+    notice: notice.rows[0] || null,
+  };
+}
+
 export function duesRoutes({ pool }) {
   const r = express.Router({ mergeParams: true });
   const pg = (db, req) => loadProperty(db, req.user, req.params.propertyId);
@@ -204,107 +316,7 @@ export function duesRoutes({ pool }) {
   // ── Home summary ───────────────────────────────────────────────────────
   r.get('/overview', requirePermission('property.view'), async (req, res) => {
     const p = await pg(pool, req);
-    const today = todayIndia();
-    const ym = today.slice(0, 7);
-    const money = can(req.user.role, 'money.view');
-    const [beds, dues, collected, billed, depositRows, coming, complaints, notice] = await inOrder([
-      () => bedStatuses(pool, p.id, today),
-      () => duesList(pool, p, today),
-      () => collectedByMonth(pool, p.id, ym, ym),
-      () => billedByMonth(pool, p.id, ym, ym),
-      () =>
-        pool.query(
-          `SELECT coalesce(sum(amount), 0)::bigint AS held FROM ledger WHERE property_id = $1 AND bucket = 'deposit'`,
-          [p.id],
-        ),
-      () =>
-        pool.query(
-          `SELECT t.id, t.name, t.move_in, t.expected_out, t.agreement_type, t.agreement_end, t.notice_date,
-                  ${BED_LABEL} AS bed_label
-             FROM tenants t
-            WHERE t.property_id = $1 AND t.status = 'active'
-              AND (t.notice_date IS NOT NULL OR t.move_in > $2
-                   OR (t.agreement_type = 'yearly' AND t.agreement_end <= $3::date))`,
-          [p.id, today, addDays(today, 45)],
-        ),
-      () =>
-        pool.query(
-          `SELECT c.id, c.category, c.description, c.status, c.created_at, r.room_no
-             FROM complaints c LEFT JOIN rooms r ON r.id = c.room_id
-            WHERE c.property_id = $1 AND c.status <> 'resolved' ORDER BY c.created_at`,
-          [p.id],
-        ),
-      () =>
-        pool.query(
-          `SELECT id, body, posted_at FROM board_notices WHERE property_id = $1 AND removed_at IS NULL
-            ORDER BY posted_at DESC LIMIT 1`,
-          [p.id],
-        ),
-    ]);
-    const { rows: bedRows } = await pool.query(
-      `SELECT count(*)::int AS n FROM beds b JOIN rooms r ON r.id = b.room_id
-        WHERE b.property_id = $1 AND NOT b.archived AND NOT r.archived`,
-      [p.id],
-    );
-    const st = [...beds.values()];
-    const occupied = st.filter((b) => b.status === 'occupied' || b.status === 'notice').length;
-    const booked = st.filter((b) => b.status === 'booked').length;
-    const total = bedRows[0].n;
-    const events = coming.rows
-      .map((t) => {
-        if (t.notice_date)
-          return { id: t.id, name: t.name, bed_label: t.bed_label, kind: 'leaving', date: t.expected_out };
-        if (t.move_in > today)
-          return { id: t.id, name: t.name, bed_label: t.bed_label, kind: 'moving_in', date: t.move_in };
-        return {
-          id: t.id,
-          name: t.name,
-          bed_label: t.bed_label,
-          kind: 'agreement_ends',
-          date: t.agreement_end,
-        };
-      })
-      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-    res.json({
-      today,
-      month: ym,
-      month_name: monthName(ym),
-      beds: {
-        total,
-        occupied,
-        booked,
-        vacant: Math.max(total - occupied - booked, 0),
-        on_notice: st.filter((b) => b.status === 'notice').length,
-        pct: total ? Math.round((occupied / total) * 100) : 0,
-      },
-      money: money
-        ? {
-            collected: collected.get(ym) || 0,
-            billed: billed.get(ym) || 0,
-            outstanding: dues.reduce((s, t) => s + t.dues, 0),
-            deposits_held: Number(depositRows.rows[0].held),
-          }
-        : null,
-      top_dues: money
-        ? dues
-            .slice()
-            .sort((a, b) => b.dues - a.dues)
-            .slice(0, 6)
-            .map(({ id, name, dues: d, bed_label, past_grace }) => ({
-              id,
-              name,
-              dues: d,
-              bed_label,
-              past_grace,
-            }))
-        : [],
-      coming_up: events.slice(0, 8),
-      open_complaints: {
-        count: complaints.rows.length,
-        list: complaints.rows.slice(0, 6),
-      },
-      notice: notice.rows[0] || null,
-    });
+    res.json(await pgOverview(pool, p, allowed(req, 'money.view')));
   });
 
   // ── Reports ────────────────────────────────────────────────────────────
@@ -463,7 +475,7 @@ export function duesRoutes({ pool }) {
           AND ($4::bigint IS NULL OR a.id < $4::bigint)
         ORDER BY a.id DESC
         LIMIT 101`,
-        [req.user.accountId, p.id, req.user.role === 'owner', before],
+        [req.user.accountId, p.id, req.user.isOwner, before],
       );
       const more = rows.length > 100;
       const list = rows.slice(0, 100).map((a) => ({

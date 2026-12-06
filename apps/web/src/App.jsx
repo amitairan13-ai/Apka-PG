@@ -4,7 +4,15 @@ import { useEffect, useRef } from 'preact/hooks';
 import { Icon, Logo } from './icons.jsx';
 import { Link, navigate, useRoute } from './router.jsx';
 import { findSection, GROUPS, MORE, SECTIONS } from './sections.js';
-import { can, currentProperty, refresh, selectProperty, useSession } from './session.js';
+import {
+  activePgs,
+  can,
+  currentProperty,
+  refresh,
+  selectAll,
+  selectProperty,
+  useSession,
+} from './session.js';
 import { useTheme } from './theme.js';
 import { Toasts } from './toast.jsx';
 import { describe, useHealth } from './useHealth.js';
@@ -18,7 +26,11 @@ import { CollectPayment, DepositRegister, Payments, PublicReceipt, ReceiptPage }
 import { RoomAdd, RoomEdit, RoomsSetup } from './screens/rooms.jsx';
 import { TenantImport } from './screens/tenantImport.jsx';
 import { ShiftBed, TenantAdd, TenantEdit, TenantPage, TenantsList } from './screens/tenants.jsx';
-import { PgForm, SettingsHome, StaffForm } from './screens/settings.jsx';
+import { PgForm, SettingsHome } from './screens/settings.jsx';
+import { PersonForm, TeamList } from './screens/team.jsx';
+import { JoinPage } from './screens/join.jsx';
+import { AllPgs, WhichPg } from './screens/allpgs.jsx';
+import { FounderApp } from './screens/founder.jsx';
 import { roomsPath } from './rooms.js';
 import { useLoad } from './useLoad.js';
 
@@ -78,23 +90,24 @@ function greeting() {
 }
 
 function Home({ health, onRetry, s }) {
+  if (s.allMode) return <AllPgs s={s} />;
   const pg = currentProperty(s);
   return <HomeInner key={pg?.id} health={health} onRetry={onRetry} s={s} pg={pg} />;
 }
 
 function HomeInner({ health, onRetry, s, pg }) {
   const firstName = s.profile.user.name.split(' ')[0];
-  const owner = can(s, 'staff.manage');
+  const owner = can(s, 'rooms.manage');
   const setup = useLoad(pg ? roomsPath(pg.id) : null);
   const totals = setup.data?.totals;
   const hasRooms = totals?.beds > 0;
   const hasTenants = totals?.occupied + totals?.booked > 0;
   const steps = [
     { done: true, title: 'Add your PG', text: 'Name, address and UPI ID', href: owner ? '/settings' : null },
-    owner && {
-      title: 'Add your staff',
+    can(s, 'team.manage') && {
+      title: 'Add your team',
       text: 'Manager or caretaker, on their own phone',
-      href: '/settings/staff/new',
+      href: '/settings/team/new',
       ready: true,
     },
     {
@@ -244,21 +257,75 @@ function NotFound() {
   );
 }
 
+const ALL = '__all__';
+
+/** Top of every screen: All PGs, each PG, and archived PGs last (brief B1). */
 function PgSwitcher({ s }) {
   const list = s.profile.properties;
+  const active = activePgs(s);
+  const archived = list.filter((p) => p.archived);
   if (list.length <= 1) return <span class="pg-name">{list[0]?.name || ''}</span>;
   return (
     <label class="pg-switch">
       <span class="sr-only">Current PG</span>
-      <select value={s.propertyId} onChange={(e) => selectProperty(e.currentTarget.value)}>
-        {list.map((p) => (
+      <select
+        value={s.allMode ? ALL : s.propertyId}
+        onChange={(e) => {
+          const v = e.currentTarget.value;
+          if (v === ALL) {
+            selectAll();
+            navigate('/');
+          } else selectProperty(v);
+        }}
+      >
+        {active.length > 1 && <option value={ALL}>All PGs</option>}
+        {active.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}
           </option>
         ))}
+        {archived.length > 0 && (
+          <optgroup label="Archived (read-only)">
+            {archived.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </select>
     </label>
   );
+}
+
+/** One-line notices at the top: archived PG, paused account, free trial ending. */
+function AccountBanners({ s }) {
+  const pg = currentProperty(s);
+  const acc = s.profile.account;
+  const out = [];
+  if (acc.plan === 'paused')
+    out.push(
+      <p class="banner-note bad" role="alert" key="paused">
+        Your Apka PG account is paused. You can look at everything, but nothing can be changed. Contact Apka
+        PG to switch it back on.
+      </p>,
+    );
+  else if (s.profile.user.is_owner && acc.plan === 'trial' && acc.trial_days_left <= 7)
+    out.push(
+      <p class="banner-note" role="status" key="trial">
+        {acc.trial_days_left > 0
+          ? `Free trial: ${acc.trial_days_left} day${acc.trial_days_left === 1 ? '' : 's'} left.`
+          : 'Your free trial has ended.'}{' '}
+        Contact Apka PG to keep going without a break.
+      </p>,
+    );
+  if (pg?.archived && !s.allMode)
+    out.push(
+      <p class="banner-note" role="status" key="archived">
+        {pg.name} is archived: you can look, but nothing can be changed.
+      </p>,
+    );
+  return out.length ? <div class="wrap banners">{out}</div> : null;
 }
 
 const initials = (name) =>
@@ -321,8 +388,30 @@ function SignedOutApp({ path, health, recheck }) {
   );
 }
 
+function JoinApp({ token }) {
+  const mainRef = useScreenChange('/join', 'Join your team');
+  return (
+    <div class="app auth">
+      <a class="skip" href="#main">
+        Skip to content
+      </a>
+      <Header>
+        <span class="brand">
+          <Logo />
+          <span class="brand-name">Apka PG</span>
+        </span>
+        <ThemeButton />
+      </Header>
+      <main id="main" ref={mainRef} class="auth-main">
+        <JoinPage token={token} />
+      </main>
+      <Toasts />
+    </div>
+  );
+}
+
 function SignedInApp({ path, s, health, recheck }) {
-  const visible = SECTIONS.filter((x) => !x.permission || can(s, x.permission));
+  const visible = SECTIONS.filter((x) => !x.permission || [].concat(x.permission).some((p) => can(s, p)));
   const section = findSection(path);
   const title = path === '/' ? null : section ? section.title || section.label : 'Not found';
   const mainRef = useScreenChange(path, title);
@@ -341,16 +430,25 @@ function SignedInApp({ path, s, health, recheck }) {
   const sideActive = (p) => p === path || (section?.parent === p && p !== '/');
 
   let screen;
-  const m = path.match(/^\/settings\/(pgs|staff|rooms)\/([^/]+)$/);
+  const m = path.match(/^\/settings\/(pgs|staff|team|rooms)\/([^/]+)$/);
   const t = path.match(/^\/tenants\/([0-9a-f-]{36})(?:\/(edit|shift|move-out))?$/);
   const rc = path.match(/^\/receipts\/([0-9a-f-]{36})$/);
   const inv = path.match(/^\/invoices\/([0-9a-f-]{36})$/);
   const stl = path.match(/^\/settlements\/([0-9a-f-]{36})$/);
-  if (path === '/') screen = <Home health={health} onRetry={recheck} s={s} />;
+  // All PGs is for looking: a screen that works inside one PG first asks which one (brief B4.1).
+  const onePgOnly =
+    path !== '/' &&
+    path !== '/account' &&
+    path !== MORE.path &&
+    (!path.startsWith('/settings') || path.startsWith('/settings/rooms'));
+  if (s.allMode && onePgOnly) screen = <WhichPg s={s} title={title} />;
+  else if (path === '/') screen = <Home health={health} onRetry={recheck} s={s} />;
   else if (path === '/account') screen = <Account />;
   else if (path === '/settings') screen = <SettingsHome />;
+  else if (path === '/settings/team') screen = <TeamList />;
   else if (m && m[1] === 'pgs') screen = <PgForm id={m[2] === 'new' ? null : m[2]} />;
-  else if (m && m[1] === 'staff') screen = <StaffForm id={m[2] === 'new' ? null : m[2]} />;
+  else if (m && (m[1] === 'staff' || m[1] === 'team'))
+    screen = <PersonForm id={m[2] === 'new' ? null : m[2]} />;
   else if (path === '/beds') screen = <BedMap />;
   else if (path === '/tenants') screen = <TenantsList />;
   else if (path === '/tenants/new') screen = <TenantAdd />;
@@ -410,6 +508,7 @@ function SignedInApp({ path, s, health, recheck }) {
         </div>
       </Header>
       <OfflineBanner health={health} onRetry={recheck} />
+      <AccountBanners s={s} />
 
       <div class="frame">
         <nav class="side" aria-label="Main menu">
@@ -493,6 +592,11 @@ export function App() {
         <Toasts />
       </>
     );
+  // The founder panel has its own sign-in, separate from customers'.
+  if (path === '/founder' || path.startsWith('/founder/')) return <FounderApp path={path} />;
+  // An invite link from WhatsApp opens the same way whether or not someone is signed in here.
+  const join = path.match(/^\/join\/([A-Za-z0-9_-]{20,64})$/);
+  if (join) return <JoinApp token={join[1]} />;
   if (s.status === 'loading') return <Splash />;
   if (s.status === 'error') return <Splash error={s.error} onRetry={refresh} />;
   if (s.status === 'out') return <SignedOutApp path={path} health={health} recheck={recheck} />;

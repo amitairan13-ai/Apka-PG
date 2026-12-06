@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { migrate } from './db/migrate.js';
+import { ensureFounder } from './routes/founder.js';
 import { createPool } from './db/pool.js';
 import { cleanup } from './auth/limits.js';
 
@@ -35,6 +36,7 @@ async function main() {
 
   const pool = createPool(config, logger);
   await migrate(pool, { logger });
+  await ensureFounder(pool, config.founder, logger);
 
   const app = createApp({ pool, config, logger });
   const server = app.listen(config.port, () =>
