@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { createTestDatabase, TEST_SECRET } from '../apps/api/test/helpers.js';
+import { createTestDatabase, freePort, TEST_SECRET, waitForServer } from '../apps/api/test/helpers.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = path.join(ROOT, 'e2e', 'screenshots');
@@ -28,7 +28,7 @@ const newMobile = () => `98${String(Date.now() % 1e4).padStart(4, '0')}${String(
 
 before(async () => {
   db = await createTestDatabase();
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   base = `http://localhost:${port}`; // "localhost" so the Secure sign-in cookie works without HTTPS
   server = spawn(process.execPath, ['apps/api/src/server.js'], {
     cwd: ROOT,
@@ -44,11 +44,7 @@ before(async () => {
   });
   server.stdout.on('data', (d) => (output += d));
   server.stderr.on('data', (d) => (output += d));
-  for (let i = 0; i < 100; i++) {
-    const r = await fetch(base + '/api/health').catch(() => null);
-    if (r && r.ok) break;
-    await new Promise((res) => setTimeout(res, 100));
-  }
+  assert.ok(await waitForServer(base, () => output, 60_000), `the app did not start:\n${output}`);
   browser = await chromium.launch();
   await mkdir(SHOTS, { recursive: true });
 });
