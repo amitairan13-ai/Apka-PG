@@ -19,7 +19,8 @@ import { accessFor, parseId, requirePermission } from '../auth/middleware.js';
 import { hashPassword } from '../auth/password.js';
 import { isSwitch, normalizeAccess } from '../auth/permissions.js';
 import { revokeUserSessions } from '../auth/sessions.js';
-import { mobile, newPassword, staffRole, text, uuid } from '../schemas.js';
+import { mobile, mobileOrEmpty, newPassword, staffRole, text, uuid } from '../schemas.js';
+import { sameAsMain } from './auth.js';
 
 export const MAX_STAFF = 100;
 export const INVITE_HOURS = 48;
@@ -48,12 +49,15 @@ const createBody = z
   .object({
     name: text('Name', 80),
     mobile,
+    alt_mobile: mobileOrEmpty, // a second number to call them on; never for signing in
     access: accessList.optional(),
     role: staffRole.optional(),
     property_ids: legacyIds.optional(),
     password: newPassword.optional(), // given: the owner tells them the password; not given: invite link
   })
   .superRefine((b, ctx) => {
+    if (b.alt_mobile && b.alt_mobile === b.mobile)
+      ctx.addIssue({ code: 'custom', path: ['alt_mobile'], message: 'This is already the main number' });
     if (!b.access && !b.property_ids)
       ctx.addIssue({ code: 'custom', path: ['access'], message: 'Choose at least one PG' });
     const rows = b.access ?? [];
@@ -72,6 +76,7 @@ const createBody = z
 
 const editBody = z.object({
   name: text('Name', 80).optional(),
+  alt_mobile: mobileOrEmpty,
   active: z.boolean({ error: 'active must be true or false' }).optional(),
   access: z.array(accessRow).max(200).optional(), // the person's access in the PGs you manage
   role: staffRole.optional(), // older shape: same role in every PG you manage
@@ -130,6 +135,7 @@ function shape(actor, scope, u, rows, invite) {
     id: u.id,
     name: u.name,
     mobile: u.mobile,
+    alt_mobile: u.alt_mobile,
     active: u.active,
     status,
     created_at: u.created_at,
@@ -151,7 +157,7 @@ function shape(actor, scope, u, rows, invite) {
 
 async function people(db, actor, scope, id = null) {
   const { rows: users } = await db.query(
-    `SELECT u.id, u.name, u.mobile, u.role, u.active, u.created_at, u.last_login_at,
+    `SELECT u.id, u.name, u.mobile, u.alt_mobile, u.role, u.active, u.created_at, u.last_login_at,
             (SELECT max(last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS last_active_at,
             (SELECT json_build_object('expires_at', i.expires_at) FROM invites i
               WHERE i.user_id = u.id AND i.used_at IS NULL AND i.cancelled_at IS NULL
@@ -269,7 +275,7 @@ async function newInvite(c, actor, userId) {
 /** Locks the person and checks the actor may see them at all (404 otherwise, like a wrong id). */
 async function lockPerson(c, actor, scope, id) {
   const { rows } = await c.query(
-    'SELECT id, name, role, active, last_login_at FROM users WHERE id = $1 AND account_id = $2 FOR UPDATE',
+    'SELECT id, name, mobile, alt_mobile, role, active, last_login_at FROM users WHERE id = $1 AND account_id = $2 FOR UPDATE',
     [id, actor.accountId],
   );
   const before = rows[0];
@@ -290,7 +296,7 @@ export function staffRoutes({ pool }) {
     // The older screens read a plain list; the Team & access screen reads ?full=1.
     if (req.query.full !== '1') return res.json(list);
     const { rows } = await pool.query(
-      "SELECT name, mobile FROM users WHERE account_id = $1 AND role = 'owner'",
+      "SELECT name, mobile, alt_mobile FROM users WHERE account_id = $1 AND role = 'owner'",
       [req.user.accountId],
     );
     res.json({
@@ -322,9 +328,9 @@ export function staffRoutes({ pool }) {
         );
         if (n.rows[0].n >= MAX_STAFF) throw badRequest(`You can have up to ${MAX_STAFF} people in your team`);
         const { rows } = await c.query(
-          `INSERT INTO users (account_id, name, mobile, password_hash, role)
-           VALUES ($1, $2, $3, $4, 'member') RETURNING id`,
-          [req.user.accountId, b.name, b.mobile, hash],
+          `INSERT INTO users (account_id, name, mobile, alt_mobile, password_hash, role)
+           VALUES ($1, $2, $3, $4, $5, 'member') RETURNING id`,
+          [req.user.accountId, b.name, b.mobile, b.alt_mobile ?? null, hash],
         );
         const id = rows[0].id;
         await replaceAccess(c, req.user, scope, id, [], grants);
@@ -355,16 +361,19 @@ export function staffRoutes({ pool }) {
             ? 'You can’t change your own access. Ask the owner.'
             : 'Only the owner can change an admin’s access',
         );
-      const renames = b.name !== undefined && b.name !== before.name;
+      if (b.alt_mobile && b.alt_mobile === before.mobile) throw sameAsMain();
+      const renames =
+        (b.name !== undefined && b.name !== before.name) ||
+        (b.alt_mobile !== undefined && b.alt_mobile !== before.alt_mobile);
       const switches = b.active !== undefined && b.active !== before.active;
       if ((renames || switches) && !can.all)
         throw notAllowed(
-          'This person also works in PGs you don’t manage. Ask the owner to rename or switch them off.',
+          'This person also works in PGs you don’t manage. Ask the owner to change their details or switch them off.',
         );
       const detail = { staff_id: id, name: before.name };
       const set = [];
       const vals = [id];
-      for (const k of ['name', 'active']) {
+      for (const k of ['name', 'alt_mobile', 'active']) {
         if (b[k] !== undefined && b[k] !== before[k]) {
           vals.push(b[k]);
           set.push(`${k} = $${vals.length}`);

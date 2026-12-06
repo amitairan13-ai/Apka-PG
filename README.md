@@ -99,6 +99,10 @@ clicks:
      `FOUNDER_PASSWORD` = a long password only you know (at least 10 characters; both or
      neither). Optional `FOUNDER_NAME`. Changing the password here signs out every founder
      session on the next start.
+   - For problem alerts on your phone: `ALERT_WEBHOOK_URL`. Easiest is Discord (free, has a phone
+     app with notifications): make a server just for you → channel settings → **Integrations →
+     Webhooks → New Webhook → Copy Webhook URL**, and paste it here (never in a chat). Slack and
+     Telegram addresses work too. Without it, problems still show in the founder panel.
 4. App service → **Settings → Networking → Generate Domain**. Open it: `/api/health` should say
    `ok`. Migrations run each time the server starts; if one fails, the new version doesn't start
    and the old one keeps running.

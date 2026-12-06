@@ -17,7 +17,7 @@ import {
   setSessionCookie,
 } from '../auth/sessions.js';
 import { loginWaitMinutes, recordAttempt, signupBlocked } from '../auth/limits.js';
-import { anyPassword, mobile, newPassword, optionalText, text } from '../schemas.js';
+import { anyPassword, mobile, mobileOrEmpty, newPassword, optionalText, text } from '../schemas.js';
 
 const WRONG = 'Wrong mobile number or password';
 
@@ -50,6 +50,14 @@ export const publicProperty = (p) => ({
 const DAY = 24 * 60 * 60 * 1000;
 
 /** Everything the app needs after sign-in: who, which PGs, and what they may do in each one. */
+const meBody = z.object({ alt_mobile: mobileOrEmpty }).strict();
+
+/** A second number that is the same as the sign-in number adds nothing. */
+export const sameAsMain = () => {
+  const message = 'This is already the main number. Enter a different one, or leave it empty';
+  return new AppError(400, 'VALIDATION', message, { fields: [{ field: 'body.alt_mobile', message }] });
+};
+
 export async function profile(db, user) {
   const properties = await listProperties(db, user);
   const pgs = properties.map((p) => {
@@ -67,6 +75,7 @@ export async function profile(db, user) {
       id: user.id,
       name: user.name,
       mobile: user.mobile,
+      alt_mobile: user.altMobile ?? null,
       is_owner: user.isOwner,
       role: user.isOwner ? 'owner' : roles.length === 1 ? roles[0] : roles.length ? 'mixed' : 'none',
     },
@@ -221,6 +230,23 @@ export function authRoutes({ pool, config }) {
   });
 
   r.get('/me', requireUser, async (req, res) => {
+    res.json(await profile(pool, req.user));
+  });
+
+  // Your own details. Only the second number for now; the sign-in number never changes here.
+  r.patch('/me', requireUser, validate({ body: meBody }), async (req, res) => {
+    const { alt_mobile } = req.valid.body;
+    if (alt_mobile !== undefined) {
+      if (alt_mobile && alt_mobile === req.user.mobile) throw sameAsMain();
+      await withTransaction(pool, async (c) => {
+        await c.query('UPDATE users SET alt_mobile = $2, updated_at = now() WHERE id = $1', [
+          req.user.id,
+          alt_mobile,
+        ]);
+        await audit(c, req, 'user.alt_mobile_changed', { detail: { set: Boolean(alt_mobile) } });
+      });
+      req.user.altMobile = alt_mobile;
+    }
     res.json(await profile(pool, req.user));
   });
 

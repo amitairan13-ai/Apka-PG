@@ -31,7 +31,7 @@ export async function findSession(pool, token) {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
   const { rows } = await pool.query(
     `SELECT s.id AS session_id, s.last_seen_at, s.created_at AS session_created,
-            u.id, u.account_id, u.name, u.mobile, u.role,
+            u.id, u.account_id, u.name, u.mobile, u.alt_mobile, u.role,
             a.business_name, a.plan, a.trial_ends_at,
             -- Access is read fresh on every request, so a change applies at the person's next tap.
             (SELECT coalesce(json_agg(json_build_object('property_id', pa.property_id, 'role', pa.role,

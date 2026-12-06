@@ -1,5 +1,6 @@
 // Shared input rules. Every field is trimmed and checked; messages are written for PG owners.
 import { z } from 'zod';
+import { anyMobile, indianMobile } from './phone.js';
 import { passwordProblem } from './auth/password.js';
 
 // eslint-disable-next-line no-control-regex
@@ -24,14 +25,30 @@ export const optionalText = (label, max) =>
     .transform((v) => (v === undefined ? undefined : clean(v)))
     .pipe(z.string().max(max, `${label} can be at most ${max} characters`).optional());
 
-/** Indian mobile: accepts "98765 43210", "+91 98765-43210", "098765 43210". Stored as +919876543210. */
+/** Indian mobile (sign-in numbers): accepts "98765 43210", "+91 98765-43210", "098765 43210". Stored as +919876543210. */
 export const mobile = z
   .string({ error: 'Mobile number is required' })
   .max(30, 'Enter a 10-digit Indian mobile number')
-  .transform((v) => v.replace(/[\s\-().]/g, ''))
-  .transform((v) => v.replace(/^(\+91|0091|91(?=\d{10}$)|0(?=\d{10}$))/, ''))
-  .pipe(z.string().regex(/^[6-9]\d{9}$/, 'Enter a 10-digit Indian mobile number'))
-  .transform((v) => `+91${v}`);
+  .transform((v, ctx) => {
+    const m = indianMobile(v);
+    if (m) return m;
+    ctx.addIssue({ code: 'custom', message: 'Enter a 10-digit Indian mobile number' });
+    return z.NEVER;
+  });
+
+export const ANY_MOBILE_MESSAGE =
+  'Enter a 10-digit Indian mobile, or a foreign number starting with + and the country code';
+
+/** A tenant's mobile: Indian by default, any country when it starts with + (or 00). */
+export const anyCountryMobile = z
+  .string({ error: 'Mobile number is required' })
+  .max(30, ANY_MOBILE_MESSAGE)
+  .transform((v, ctx) => {
+    const m = anyMobile(v);
+    if (m) return m.e164;
+    ctx.addIssue({ code: 'custom', message: ANY_MOBILE_MESSAGE });
+    return z.NEVER;
+  });
 
 /**
  * Optional field: missing = leave unchanged (undefined), empty = clear it (null),
@@ -53,11 +70,8 @@ export const optionalField = (parse, message) =>
       return out;
     });
 
-/** Optional Indian mobile (guardian, emergency contact). */
-export const mobileOrEmpty = optionalField((v) => {
-  const d = v.replace(/[\s\-().]/g, '').replace(/^(\+91|0091|91(?=\d{10}$)|0(?=\d{10}$))/, '');
-  return /^[6-9]\d{9}$/.test(d) ? `+91${d}` : null;
-}, 'Enter a 10-digit Indian mobile number');
+/** Optional mobile from any country (guardian, emergency contact, visitor, second number). */
+export const mobileOrEmpty = optionalField((v) => anyMobile(v)?.e164 ?? null, ANY_MOBILE_MESSAGE);
 
 /** Landline or mobile for a PG's phone (10 digits incl. STD code). */
 export const phoneOrEmpty = optionalField((v) => {

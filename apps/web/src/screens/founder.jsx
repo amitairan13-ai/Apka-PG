@@ -35,7 +35,8 @@ export function FounderApp({ path }) {
   if (me.loading && !me.data) body = <Loading />;
   else if (me.status === 401) body = <FounderSignIn onIn={() => (me.reload(), bump((n) => n + 1))} />;
   else if (me.error) body = <LoadError error={me.error} onRetry={me.reload} />;
-  else body = m ? <AccountPage id={m[1]} /> : <Accounts />;
+  else
+    body = m ? <AccountPage id={m[1]} /> : path.startsWith('/founder/problems') ? <Problems /> : <Accounts />;
   return (
     <div class="app founder">
       <header class="top">
@@ -111,6 +112,7 @@ const FILTERS = [
 
 function Accounts() {
   const d = useLoad('/founder/accounts');
+  const pr = useLoad('/founder/problems');
   const [filter, setFilter] = useState('all');
   const [q, setQ] = useState('');
   if (d.loading && !d.data) return <Loading />;
@@ -131,6 +133,15 @@ function Accounts() {
       <h1 class="page-title" tabIndex={-1}>
         Customers
       </h1>
+      {pr.data && (
+        <p>
+          <Link href="/founder/problems" class={pr.data.open ? 'due-text' : ''}>
+            {pr.data.open
+              ? `${pr.data.open} problem${pr.data.open > 1 ? 's' : ''} to look at`
+              : 'Problems: none open'}
+          </Link>
+        </p>
+      )}
       <dl class="kpis">
         {[
           ['Accounts', t.accounts],
@@ -230,6 +241,7 @@ function AccountPage({ id }) {
       </h1>
       <p class="lead">
         <PlanTag a={a} /> {a.owner_name} · {formatMobile(a.owner_mobile)}
+        {a.owner_alt_mobile ? ` · also ${formatMobile(a.owner_alt_mobile)}` : ''}
         {a.city ? ` · ${a.city}` : ''}
       </p>
       <dl class="kpis">
@@ -369,6 +381,86 @@ function AccountPage({ id }) {
           Back to customers
         </button>
       </p>
+    </>
+  );
+}
+
+const when = (iso) =>
+  new Date(iso).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+/** Unexpected errors on the server or in someone's browser, grouped; newest first. */
+function Problems() {
+  const d = useLoad('/founder/problems');
+  const [openId, setOpenId] = useState(null);
+  if (d.loading && !d.data) return <Loading />;
+  if (d.error) return <LoadError error={d.error} onRetry={d.reload} />;
+  const fixed = async (id) => {
+    const r = await api('POST', `/founder/problems/${id}/fixed`);
+    if (!r.ok) return toast(r.error, { tone: 'bad', ms: 6000 });
+    await d.reload();
+    toast('Marked fixed. If it happens again, it comes back here and you get an alert.');
+  };
+  return (
+    <>
+      <Link href="/founder" class="back">
+        ← Customers
+      </Link>
+      <h1 class="page-title" tabIndex={-1}>
+        Problems
+      </h1>
+      <p class="lead">
+        Errors in the app, on the server or on someone’s phone. The same error again only adds to its count.
+      </p>
+      {!d.data.alerts_on && (
+        <p class="note">
+          Alerts to your phone are off. Set ALERT_WEBHOOK_URL in Railway (a Discord, Slack or Telegram
+          address) to get one when something new goes wrong.
+        </p>
+      )}
+      {d.data.problems.length === 0 ? (
+        <p class="ok-text">No problems so far.</p>
+      ) : (
+        <ul class="menu-list problems">
+          {d.data.problems.map((p) => (
+            <li key={p.id} class="plain-row">
+              <div class="two-line">
+                <b>
+                  {p.fixed_at ? <span class="tag tag-ok">Fixed</span> : <span class="tag tag-bad">Open</span>}{' '}
+                  {p.message}
+                </b>
+                <small class="mut">
+                  {p.source === 'browser' ? 'Phone or browser' : 'Server'}
+                  {p.place ? ` · ${p.place}` : ''} · {p.count} time{p.count > 1 ? 's' : ''} · last{' '}
+                  {when(p.last_at)} · first {when(p.first_at)}
+                </small>
+                <div class="row">
+                  {p.stack && (
+                    <button
+                      type="button"
+                      class="link-btn"
+                      aria-expanded={openId === p.id}
+                      onClick={() => setOpenId(openId === p.id ? null : p.id)}
+                    >
+                      {openId === p.id ? 'Hide details' : 'Details for the developer'}
+                    </button>
+                  )}
+                  {!p.fixed_at && (
+                    <button type="button" class="btn btn-outline btn-small" onClick={() => fixed(p.id)}>
+                      Mark fixed
+                    </button>
+                  )}
+                </div>
+                {openId === p.id && <pre class="stack-trace">{p.stack}</pre>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

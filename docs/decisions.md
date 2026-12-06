@@ -179,3 +179,16 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
 | Copy settings      | New PG can copy notice, agreement, billing rules and facilities from another; never UPI, rooms, tenants or money                | Fast second PG without mixing data                          |
 | Founder panel      | Separate login from env vars, separate cookie; counts only (no tenant names, mobiles or payments); no "log in as customer"      | Privacy of tenants; the founder can't see what they needn't |
 | Plans              | Trial (30 days) → Paying or Paused; Paused = can see everything, change nothing; every founder change in an append-only log     | Stopping service never deletes or hides data                |
+
+## 2026-12-06 — Foreign numbers, second numbers, problem alerts
+
+| Topic             | Decision                                                                                                                             | Why                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Foreign numbers   | Tenants, guardians, emergency contacts and visitors may have any country's number; without + it is Indian, as before                 | Foreign students and workers; nothing changes for the usual case |
+| Country detection | The country shows while typing (from the + code); the server checks every number with libphonenumber; stored as +countrycode…        | Fewer wrong numbers; WhatsApp links work for every country       |
+| Small app         | The app carries only a 3 KB table of country codes, not the 40 KB library; a test keeps the table equal to the library               | Fast on 4G                                                       |
+| Sign-in numbers   | Owners and staff still sign in with an Indian mobile                                                                                 | Simple, and matches OTP later                                    |
+| Second number     | Owners and staff may add a second number (any country), never the same as the main one, never used for signing in                    | Reach someone when their main phone is off                       |
+| Problems          | Every unexpected server or browser error is kept and grouped (count, first and last time); founder panel → Problems; mark fixed      | Know about bugs before customers call                            |
+| Privacy           | No request bodies; long numbers, e-mails and ids removed from messages                                                               | Tenant data never leaves the app in an alert                     |
+| Alerts            | `ALERT_WEBHOOK_URL` (Discord, Slack or Telegram): once per problem per hour, again at once if a fixed one comes back, max 20 an hour | Useful, never spammy; works even when the database is down       |

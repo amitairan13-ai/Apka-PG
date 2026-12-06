@@ -1,5 +1,6 @@
 // If any screen has a bug, show a calm message with a reload button instead of a blank page.
 import { Component } from 'preact';
+import { reportError } from './report.js';
 
 export class ErrorBoundary extends Component {
   state = { failed: false };
@@ -10,6 +11,7 @@ export class ErrorBoundary extends Component {
 
   componentDidCatch(err) {
     console.warn('Screen error caught', err);
+    reportError(err);
   }
 
   render() {
