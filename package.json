@@ -1,7 +1,7 @@
 {
   "name": "apka-pg",
   "version": "0.1.0",
-  "description": "Apka PG — monthly PG & hostel management",
+  "description": "Apka PG \u2014 monthly PG & hostel management",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",
@@ -18,6 +18,8 @@
     "dev:web": "npm run dev -w apps/web",
     "build": "npm run build -w apps/web",
     "migrate": "node apps/api/src/db/migrate-cli.js",
+    "backup": "node apps/api/src/db/backup-cli.js backup",
+    "restore": "node apps/api/src/db/backup-cli.js restore",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

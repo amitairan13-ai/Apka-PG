@@ -5,15 +5,16 @@ import express from 'express';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { addDays, monthOf, todayIndia } from '../dates.js';
-import { withTransaction } from '../db/tx.js';
+import { inOrder, withTransaction } from '../db/tx.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { validate } from '../http/validate.js';
 import { detectImageType, MAX_IMAGE_BYTES, stripJpegMetadata } from '../images.js';
 import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
 import { can } from '../auth/permissions.js';
-import { addEntries, balanceOf, balances, lockTenant } from '../ledger.js';
+import { addEntries, balanceOf, balances, duesStates, lockTenant } from '../ledger.js';
 import { paise, text } from '../schemas.js';
 import { checkModeReference, modeField, referenceField } from './money.js';
+import { lockInUntil } from '../settlement.js';
 import { createSchema, date, editSchema, maskId, resolveTenant } from '../tenantRules.js';
 
 const TABS = {
@@ -130,6 +131,12 @@ export async function insertTenant(c, req, p, row, { bed, rent }) {
 function friendly(err) {
   if (err.code === '23P01') return bedTaken();
   if (err.code === '23505' && /tenants_mobile_current/.test(err.constraint || '')) return mobileTaken();
+  if (err.constraint === 'rent_history_billed')
+    return new AppError(
+      409,
+      'CONFLICT',
+      'This tenant already has bills. Change the rent with “Change rent” from a month not yet billed; the move-in date can’t change after billing.',
+    );
   return err;
 }
 
@@ -143,26 +150,36 @@ async function loadTenant(c, propertyId, tenantId, { lock = false } = {}) {
   return rows[0];
 }
 
+const rentNow = (rows, today) =>
+  rows.filter((x) => x.from_month <= today.slice(0, 7)).pop() || rows[0] || null;
+
 const stateOf = (t, today) =>
   t.status !== 'active' ? t.status : t.move_in > today ? 'booked' : t.notice_date ? 'notice' : 'staying';
 
-async function tenantDetail(db, t) {
+export async function tenantDetail(db, t) {
   const today = todayIndia();
-  const [stays, rents, files] = await Promise.all([
-    db.query(
-      `SELECT s.id, s.bed_id, s.from_date, s.to_date, r.room_no || '-' || b.bed_no AS bed_label, r.id AS room_id
+  const [stays, rents, files] = await inOrder([
+    () =>
+      db.query(
+        `SELECT s.id, s.bed_id, s.from_date, s.to_date, r.room_no || '-' || b.bed_no AS bed_label, r.id AS room_id
          FROM bed_stays s JOIN beds b ON b.id = s.bed_id JOIN rooms r ON r.id = b.room_id
         WHERE s.tenant_id = $1 AND NOT s.voided ORDER BY s.from_date`,
-      [t.id],
-    ),
-    db.query('SELECT from_month, rent FROM rent_history WHERE tenant_id = $1 ORDER BY from_month', [t.id]),
-    db.query(
-      `SELECT id, kind, content_type, size_bytes, created_at FROM tenant_files
+        [t.id],
+      ),
+    () =>
+      db.query('SELECT from_month, rent FROM rent_history WHERE tenant_id = $1 ORDER BY from_month', [t.id]),
+    () =>
+      db.query(
+        `SELECT id, kind, content_type, size_bytes, created_at FROM tenant_files
         WHERE tenant_id = $1 AND NOT archived ORDER BY kind`,
-      [t.id],
-    ),
+        [t.id],
+      ),
   ]);
   const current = stays.rows.find((s) => !s.to_date) || stays.rows[stays.rows.length - 1] || null;
+  const { rows: settled } = await db.query(
+    'SELECT id FROM settlements WHERE tenant_id = $1 AND undone_at IS NULL',
+    [t.id],
+  );
   return {
     ...Object.fromEntries(tenantCols.map((k) => [k, t[k]])),
     id: t.id,
@@ -177,9 +194,13 @@ async function tenantDetail(db, t) {
     created_at: t.created_at,
     bed: current ? { id: current.bed_id, label: current.bed_label, room_id: current.room_id } : null,
     stays: stays.rows,
-    rent: rents.rows.length ? rents.rows[rents.rows.length - 1].rent : null,
+    // The rent in force this month (a revision for a later month shows as next_rent).
+    rent: rentNow(rents.rows, today)?.rent ?? null,
+    next_rent: rents.rows.find((x) => x.from_month > today.slice(0, 7)) ?? null,
     rent_history: rents.rows,
     files: files.rows,
+    lock_in_until: lockInUntil(t),
+    settlement_id: settled[0]?.id ?? null,
   };
 }
 
@@ -200,11 +221,20 @@ export function tenantRoutes({ pool, storage }) {
             WHERE s.tenant_id = t.id AND NOT s.voided
             ORDER BY s.from_date DESC LIMIT 1) st ON true
          LEFT JOIN LATERAL (
-           SELECT rent FROM rent_history WHERE tenant_id = t.id ORDER BY from_month DESC LIMIT 1) rh ON true
+           SELECT rent FROM rent_history WHERE tenant_id = t.id
+            ORDER BY (from_month <= to_char($2::date, 'YYYY-MM')) DESC,
+                     CASE WHEN from_month <= to_char($2::date, 'YYYY-MM') THEN from_month END DESC,
+                     from_month
+            LIMIT 1) rh ON true
         WHERE t.property_id = $1 AND $2::date IS NOT NULL AND ${TABS[req.valid.query.tab]}
         ORDER BY lower(t.name), t.created_at
         LIMIT 5000`,
       [p.id, today],
+    );
+    const late = await duesStates(
+      pool,
+      rows.map((t) => t.id),
+      { today, graceDays: p.grace_days },
     );
     const bal = await balances(
       pool,
@@ -215,6 +245,7 @@ export function tenantRoutes({ pool, storage }) {
         ...t,
         state: stateOf(t, today),
         dues: bal.get(t.id).dues,
+        overdue: late.get(t.id).overdue,
         deposit_held: bal.get(t.id).deposit,
       })),
     );
@@ -292,7 +323,17 @@ export function tenantRoutes({ pool, storage }) {
           const { row, errors } = resolveTenant(changes, { before, pg: p });
           if (errors.length) throw fieldErrors(errors);
 
+          const { rows: billRows } = await c.query('SELECT 1 FROM invoices WHERE tenant_id = $1 LIMIT 1', [
+            before.id,
+          ]);
+          const hasBills = billRows.length > 0;
           if (row.move_in !== before.move_in) {
+            if (hasBills)
+              throw fieldError(
+                409,
+                'move_in',
+                'This tenant already has bills, so the move-in date can’t change',
+              );
             const { rows: stays } = await c.query(
               'SELECT id FROM bed_stays WHERE tenant_id = $1 AND NOT voided ORDER BY from_date',
               [before.id],
@@ -307,8 +348,13 @@ export function tenantRoutes({ pool, storage }) {
           }
           const diff = {};
           if (changes.rent !== undefined && changes.rent !== rentRows[rentRows.length - 1].rent) {
-            // Milestone 5 (invoices) limits this to months not yet billed; until then the starting rent.
-            if (rentRows.length !== 1) throw fieldError(409, 'rent', 'Use rent revision to change this rent');
+            // Once billed, rent changes go through “Change rent” (from a month not yet billed).
+            if (hasBills || rentRows.length !== 1)
+              throw fieldError(
+                409,
+                'rent',
+                'This tenant already has bills. Use “Change rent” to set a new rent from a month not yet billed',
+              );
             await c.query('UPDATE rent_history SET rent = $2 WHERE id = $1', [rentRows[0].id, changes.rent]);
             diff.rent = { from: rentRows[0].rent, to: changes.rent };
           }

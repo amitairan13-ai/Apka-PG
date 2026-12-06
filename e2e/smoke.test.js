@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { createTestDatabase, TEST_SECRET } from '../apps/api/test/helpers.js';
+import { createTestDatabase, freePort, TEST_SECRET, waitForServer } from '../apps/api/test/helpers.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = path.join(ROOT, 'e2e', 'screenshots');
@@ -28,7 +28,7 @@ const newMobile = () => `98${String(Date.now() % 1e4).padStart(4, '0')}${String(
 
 before(async () => {
   db = await createTestDatabase();
-  const port = 40000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   base = `http://localhost:${port}`; // "localhost" so the Secure sign-in cookie works without HTTPS
   server = spawn(process.execPath, ['apps/api/src/server.js'], {
     cwd: ROOT,
@@ -44,11 +44,7 @@ before(async () => {
   });
   server.stdout.on('data', (d) => (output += d));
   server.stderr.on('data', (d) => (output += d));
-  for (let i = 0; i < 100; i++) {
-    const r = await fetch(base + '/api/health').catch(() => null);
-    if (r && r.ok) break;
-    await new Promise((res) => setTimeout(res, 100));
-  }
+  assert.ok(await waitForServer(base, () => output, 60_000), `the app did not start:\n${output}`);
   browser = await chromium.launch();
   await mkdir(SHOTS, { recursive: true });
 });
@@ -81,6 +77,16 @@ async function noA11yProblems(page, where) {
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
   const bad = r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target).join(' | ')})`);
   assert.deepEqual(bad, [], `${where}: accessibility problems`);
+}
+
+/** Full-page screenshot once any toast has gone (so it doesn't cover the content). */
+async function shot(page, name) {
+  await page
+    .locator('.toast')
+    .first()
+    .waitFor({ state: 'detached', timeout: 10_000 })
+    .catch(() => {});
+  await page.screenshot({ path: path.join(SHOTS, name), fullPage: true });
 }
 
 const heading = (page, name) => page.getByRole('heading', { level: 1, name, exact: true });
@@ -237,7 +243,7 @@ test('laptop: side menu, owner settings, focus follows navigation, skip link', a
   const { context, page, problems } = await open(LAPTOP);
   await signUp(page, { name: 'Meera Shah', pg: 'Lotus Girls PG' });
   const side = menu(page);
-  assert.equal(await side.getByRole('link').count(), 12, 'side menu lists every screen for the owner');
+  assert.equal(await side.getByRole('link').count(), 13, 'side menu lists every screen for the owner');
   await noSidewaysScroll(page, 'laptop home');
   await noA11yProblems(page, 'laptop home');
   await page.screenshot({ path: path.join(SHOTS, 'laptop-home.png') });
@@ -795,7 +801,7 @@ test('money: opening dues, collect by UPI, receipt, WhatsApp link, reverse, depo
 
   // The bed map shows the dues corner again.
   await menu(page).getByRole('link', { name: 'Beds' }).click();
-  await page.getByRole('button', { name: 'Bed 101-1, Occupied, Priya Nair, has dues' }).waitFor();
+  await page.getByRole('button', { name: 'Bed 101-1, Occupied, Priya Nair, overdue dues' }).waitFor();
 
   // Deposit: collected from the tenant's page, on the register.
   await page.goto(`${base}/tenants/${priya.id}`);
@@ -879,5 +885,684 @@ test('money: opening dues, collect by UPI, receipt, WhatsApp link, reverse, depo
   for (const p of [problems, visitor.problems, staff.problems, lap.problems])
     assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), visitor.context.close(), staff.context.close(), lap.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('billing: meter readings, preview, make bills, bill page, WhatsApp link, late fees, change rent', async () => {
+  const { context, page, problems } = await open(PHONE);
+  const sent = [];
+  await context.route('https://wa.me/**', (route) => {
+    sent.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<title>WhatsApp</title>' });
+  });
+  await signUp(page, { name: 'Meena Shah', pg: 'Om Sai PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](`${base}/api/properties/${pid}${p}`, { data });
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const ym = (n) => {
+    const d = new Date(Date.now() + 330 * 60_000);
+    const i = d.getUTCFullYear() * 12 + d.getUTCMonth() + n;
+    return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+  };
+  const [prev, now] = [ym(-1), ym(0)];
+  const r = await page.request.patch(`${base}/api/properties/${pid}`, {
+    data: { first_bill_month: prev, upi_id: 'omsaipg@okhdfc' },
+  });
+  assert.ok(r.ok());
+  const floor = await api('post', '/floors', { name: 'Ground' });
+  const meter = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['101'],
+    sharing: 2,
+    ac: true,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 800000,
+    elec_mode: 'meter',
+  });
+  const fixed = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['102'],
+    sharing: 2,
+    ac: false,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 650000,
+    elec_mode: 'fixed',
+    elec_fixed_per_bed: 50000,
+  });
+  const add = (name, mobile, bed, extra = {}) =>
+    api('post', '/tenants', { name, mobile, move_in: `${prev}-01`, bed_id: bed, ...extra });
+  const priya = await add('Priya Nair', '9845011111', meter.rooms[0].beds[0].id, { food_charge: 300000 });
+  await add('Anjali Rao', '9845033333', meter.rooms[0].beds[1].id);
+  await add('Sneha Iyer', '9845044444', fixed.rooms[0].beds[0].id, { monthly_discount: 50000 });
+  // Last month's bills are already made (and now overdue).
+  await api('post', `/billing/${prev}/generate`, {});
+
+  // This month: Billing asks for last month's meter reading first.
+  await menu(page).getByRole('link', { name: 'More' }).click();
+  await page.getByRole('link', { name: 'Billing' }).click();
+  await heading(page, 'Monthly billing').waitFor();
+  await page.getByRole('heading', { name: /1\. Meter readings/ }).waitFor();
+  await page.getByRole('button', { name: /Preview .* bills/ }).click();
+  await page.getByText(/Enter .* meter readings first for room 101/).waitFor();
+  await page.getByRole('button', { name: 'OK' }).click();
+  const form = page.getByRole('form', { name: 'Room 101 meter' });
+  await form.getByLabel('Opening').fill('1200');
+  await form.getByLabel('Closing').fill('1100');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Can’t be less than the opening reading').waitFor();
+  await form.getByLabel('Closing').fill('1350');
+  await page.getByText('150 units × ₹10 = ₹1,500').waitFor();
+  await noA11yProblems(page, 'billing meter entry');
+  await shot(page, 'phone-billing-meter.png');
+  await form.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('1200 → 1350 = 150 units · ₹1,500').waitFor();
+
+  // Preview: nothing saved yet; then make the bills.
+  await page.getByRole('button', { name: /Preview .* bills/ }).click();
+  await page.getByText('3 bills, ₹27,000 in all').waitFor();
+  const row = page.locator('.preview-list li', { hasText: 'Priya Nair' });
+  await row.locator('summary').click(); // open her lines
+  await row.getByText(/Electricity, room 101: 150 units × ₹10, \d+ of \d+ bed-days/).waitFor();
+  await noSidewaysScroll(page, 'billing preview');
+  await noA11yProblems(page, 'billing preview');
+  await shot(page, 'phone-billing-preview.png');
+  await page.getByRole('button', { name: 'Make 3 bills' }).click();
+  await page.getByText(/3 bills made for/).waitFor();
+  await page.getByRole('heading', { name: /Bills of/ }).waitFor();
+  await page.getByText('Room 101').first().waitFor();
+  assert.equal((await page.getByText('Billed', { exact: true }).count()) >= 1, true, 'reading locked');
+  await noSidewaysScroll(page, 'billing month');
+  await noA11yProblems(page, 'billing month');
+  await shot(page, 'phone-billing.png');
+
+  // The bill page: lines, UPI, print, WhatsApp with a private link.
+  await page.getByRole('link', { name: /Priya Nair/ }).click();
+  await heading(page, /^Bill OSP\/INV\//).waitFor();
+  const article = page.getByRole('article', { name: /^Bill OSP\/INV\// });
+  await article.getByText('Food').waitFor();
+  await article.getByText('Pay by UPI to').waitFor();
+  await noSidewaysScroll(page, 'bill');
+  await noA11yProblems(page, 'bill');
+  await shot(page, 'phone-bill.png');
+  await page.emulateMedia({ media: 'print' });
+  await shot(page, 'phone-bill-print.png');
+  await page.emulateMedia({ media: 'screen' });
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Share on WhatsApp' }).click();
+  await (await popup).waitForLoadState();
+  await page.getByText('Shared link:').waitFor();
+  const msg = decodeURIComponent(new URL(sent[0]).searchParams.get('text'));
+  assert.match(msg, /bill OSP\/INV\/\d\d-\d\d\/\d{4} — Om Sai PG/);
+  assert.match(msg, /Pay by UPI to omsaipg@okhdfc/);
+  const link = msg.match(/https?:\/\/\S+\/r\/[A-Za-z0-9_-]{43}/)[0];
+  const visitor = await open(PHONE);
+  await visitor.page.goto(link);
+  await visitor.page.getByRole('article', { name: /^Bill OSP\/INV\// }).waitFor();
+  assert.equal(await visitor.page.getByText('9845011111').count(), 0, 'no phone number on the shared bill');
+  await noA11yProblems(visitor.page, 'shared bill');
+  await shot(visitor.page, 'phone-shared-bill.png');
+
+  // Last month: overdue → late fees, once.
+  await page.goto(`${base}/billing?m=${prev}`);
+  await heading(page, 'Monthly billing').waitFor();
+  await page.getByRole('button', { name: 'Check late fees' }).click();
+  await page.getByRole('button', { name: 'Add 3 late fees' }).click();
+  await page.getByText('3 late fees added.').waitFor();
+  await page.getByRole('button', { name: 'Check late fees' }).click();
+  await page.getByText('No bill of this month is overdue without a late fee.').waitFor(); // once per bill
+  await noA11yProblems(page, 'billing late fees');
+
+  // Tenant page: bills with status, and Change rent from a month not yet billed.
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await page.getByRole('heading', { name: 'Bills' }).waitFor();
+  await page.getByRole('button', { name: 'Change rent' }).click();
+  await page.getByLabel('From month').fill(now);
+  await page.getByLabel('New rent a month').fill('8500');
+  await page.getByRole('button', { name: 'Save new rent' }).click();
+  await page.getByText(/is already billed/).waitFor();
+  await page.getByLabel('From month').fill(ym(1));
+  await page.getByRole('button', { name: 'Save new rent' }).click();
+  await page.getByText(/₹8,500 a month from/).waitFor();
+  await noSidewaysScroll(page, 'tenant bills');
+  await noA11yProblems(page, 'tenant bills');
+  await shot(page, 'phone-tenant-bills.png');
+
+  // PG settings: billing rules; the bill period is locked now.
+  await page.goto(`${base}/settings/pgs/${pid}`);
+  await page.getByText('Monthly bills').waitFor();
+  await page.getByText('From move-in date', { exact: true }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await page.getByText(/billing cycle can’t change/i).waitFor();
+  await noA11yProblems(page, 'pg billing settings');
+  await shot(page, 'phone-pg-billing-settings.png');
+
+  // Laptop.
+  const lap = await open(LAPTOP);
+  await signIn(lap.page, me.user.mobile.replace(/^\+91/, ''));
+  await heading(lap.page, 'Om Sai PG').waitFor();
+  await lap.page.goto(`${base}/billing`);
+  await lap.page.getByRole('heading', { name: /Bills of/ }).waitFor();
+  await lap.page.getByText('Priya Nair').waitFor();
+  await noA11yProblems(lap.page, 'laptop billing');
+  await shot(lap.page, 'laptop-billing.png');
+
+  for (const p of [problems, visitor.problems, lap.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), visitor.context.close(), lap.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('move-out: give notice with warnings, Move-out page, settle with live preview, statement, WhatsApp, bed freed', async () => {
+  const { context, page, problems } = await open(PHONE);
+  const sent = [];
+  await context.route('https://wa.me/**', (route) => {
+    sent.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<title>WhatsApp</title>' });
+  });
+  await signUp(page, { name: 'Meena Shah', pg: 'Om Sai PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](`${base}/api/properties/${pid}${p}`, { data });
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const now = new Date(Date.now() + 330 * 60_000);
+  const today = now.toISOString().slice(0, 10);
+  const day = now.getUTCDate();
+  const i = now.getUTCFullYear() * 12 + now.getUTCMonth() - 1;
+  const prev = `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+  await page.request.patch(`${base}/api/properties/${pid}`, { data: { first_bill_month: prev } });
+  const floor = await api('post', '/floors', { name: 'Ground' });
+  const room = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['101'],
+    sharing: 2,
+    ac: false,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 800000,
+    elec_mode: 'meter',
+  });
+  const priya = await api('post', '/tenants', {
+    name: 'Priya Nair',
+    mobile: '9845011111',
+    move_in: `${prev}-01`,
+    bed_id: room.rooms[0].beds[0].id,
+    deposit_agreed: 1500000,
+  });
+  await api('post', '/tenants', {
+    name: 'Anjali Rao',
+    mobile: '9845033333',
+    move_in: `${prev}-01`,
+    bed_id: room.rooms[0].beds[1].id,
+  });
+  await api('post', `/billing/${prev}/generate`, {});
+  await api('put', `/meter-readings/${prev}/${room.rooms[0].id}`, { opening: 1000, closing: 1300 });
+  for (const [type, amount, k] of [
+    ['deposit', 1500000, 'e2e-moveout-deposit-01'],
+    ['payment', 800000, 'e2e-moveout-payment-01'],
+  ])
+    await api('post', `/tenants/${priya.id}/entries`, {
+      type,
+      amount,
+      mode: 'cash',
+      date: today,
+      idempotency_key: k,
+    });
+
+  // Give notice: the short-notice warning shows before saving.
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await heading(page, 'Priya Nair').waitFor();
+  await page.getByRole('button', { name: 'Give notice' }).click();
+  const noticeForm = page.getByRole('form', { name: 'Give notice' });
+  const fiveAgo = new Date(now.getTime() - 5 * 864e5).toISOString().slice(0, 10);
+  await noticeForm.getByLabel('Notice given on').fill(fiveAgo);
+  await noticeForm.getByLabel('Moving out on').fill(today);
+  await page.getByText(/this gives 5, so 25 days short/).waitFor();
+  await noA11yProblems(page, 'give notice');
+  await shot(page, 'phone-give-notice.png');
+  await noticeForm.getByRole('button', { name: 'Save notice' }).click();
+  await page.getByText(/Gave notice on/).waitFor();
+  await page.getByText('On notice', { exact: true }).first().waitFor();
+
+  // The Move-out page lists her.
+  await menu(page).getByRole('link', { name: 'More' }).click();
+  await page.getByRole('link', { name: 'Move-out' }).click();
+  await heading(page, 'Notice & move-out').waitFor();
+  await page.getByRole('link', { name: /Priya Nair/ }).waitFor();
+  await noSidewaysScroll(page, 'move-out page');
+  await noA11yProblems(page, 'move-out page');
+  await shot(page, 'phone-move-out.png');
+
+  // Settle with the live preview.
+  await page.getByRole('link', { name: /Priya Nair/ }).click();
+  await page.getByRole('link', { name: 'Move out & settle' }).click();
+  await heading(page, 'Move out: Priya Nair').waitFor();
+  await page.getByRole('heading', { name: 'Settlement' }).waitFor();
+  await page.getByText(/Short notice: 25 of 30 days/).waitFor();
+  if (day > 1) {
+    await page.getByLabel('Room 101: reading on the move-out day').fill('1340');
+    await page.getByText(/Electricity, room 101/).waitFor();
+  }
+  await page.getByRole('button', { name: '+ Add a charge' }).click();
+  await page.getByLabel('Charge 1: what for').fill('Broken chair');
+  await page.getByLabel('Amount').fill('500');
+  await page.locator('.settle-lines').getByText('Broken chair').waitFor();
+  await page.getByRole('button', { name: /^Settle/ }).click();
+  await page.getByText('Tick all three before settling').waitFor();
+  for (const c of ['Room inspected', 'Keys returned', 'Belongings removed']) await page.getByText(c).click();
+  const refundButton = page.getByRole('button', { name: /^Settle and refund/ });
+  if (await refundButton.count()) {
+    await page.getByText('UPI', { exact: true }).click();
+    await page.getByLabel('UTR / transaction number').fill('5501 2233');
+  }
+  await noSidewaysScroll(page, 'settle');
+  await noA11yProblems(page, 'settle');
+  await shot(page, 'phone-settle.png');
+  await page.getByRole('button', { name: /^Settle/ }).click();
+  await heading(page, 'Settlement: Priya Nair').waitFor();
+  await page.getByRole('article', { name: 'Settlement of Priya Nair' }).waitFor();
+  await noSidewaysScroll(page, 'settlement');
+  await noA11yProblems(page, 'settlement');
+  await shot(page, 'phone-settlement.png');
+  await page.getByRole('button', { name: 'Undo this settlement' }).waitFor();
+
+  // WhatsApp: a private link, no phone number on it.
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Share on WhatsApp' }).click();
+  await (await popup).waitForLoadState();
+  await page.getByText('Shared link:').waitFor();
+  const msg = decodeURIComponent(new URL(sent[0]).searchParams.get('text'));
+  assert.match(msg, /Move-out settlement — Om Sai PG/);
+  const link = msg.match(/https?:\/\/\S+\/r\/[A-Za-z0-9_-]{43}/)[0];
+  const visitor = await open(PHONE);
+  await visitor.page.goto(link);
+  await visitor.page.getByRole('article', { name: 'Settlement of Priya Nair' }).waitFor();
+  assert.equal(await visitor.page.getByText('9845011111').count(), 0);
+  await noA11yProblems(visitor.page, 'shared settlement');
+  await shot(visitor.page, 'phone-shared-settlement.png');
+
+  // The bed is free; the tenant page says she moved out.
+  await page.goto(`${base}/beds`);
+  await page.getByRole('button', { name: /^Bed 101-1, Vacant/ }).waitFor();
+  await page.goto(`${base}/tenants/${priya.id}`);
+  await page.getByRole('link', { name: 'Settlement statement' }).waitFor();
+
+  // Laptop.
+  const lap = await open(LAPTOP);
+  await signIn(lap.page, me.user.mobile.replace(/^\+91/, ''));
+  await heading(lap.page, 'Om Sai PG').waitFor();
+  await lap.page.goto(`${base}/move-out`);
+  await lap.page.getByRole('heading', { name: 'Moved out in the last 90 days' }).waitFor();
+  await lap.page.getByText('Priya Nair').first().waitFor();
+  await noA11yProblems(lap.page, 'laptop move-out');
+  await shot(lap.page, 'laptop-move-out.png');
+
+  for (const p of [problems, visitor.problems, lap.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), visitor.context.close(), lap.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('dues, desk, expenses, reports, activity and Home: the whole day of a PG owner', async () => {
+  const { context, page, problems } = await open(PHONE);
+  const sent = [];
+  await context.route('https://wa.me/**', (route) => {
+    sent.push(route.request().url());
+    return route.fulfill({ contentType: 'text/html', body: '<title>WhatsApp</title>' });
+  });
+  await signUp(page, { name: 'Kavita Joshi', pg: 'Sai Krupa PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](
+      `${base}/api${p.startsWith('/') && !p.startsWith('/staff') ? `/properties/${pid}${p}` : p}`,
+      { data },
+    );
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const now = new Date(Date.now() + 330 * 60_000);
+  const today = now.toISOString().slice(0, 10);
+  const ago = (n) => new Date(now.getTime() - n * 864e5).toISOString().slice(0, 10);
+  await page.request.patch(`${base}/api/properties/${pid}`, { data: { upi_id: 'saikrupa@okaxis' } });
+  const floor = await api('post', '/floors', { name: 'Ground' });
+  const room = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['G01'],
+    sharing: 3,
+    ac: false,
+    balcony: true,
+    attached_bath: true,
+    rent_per_bed: 650000,
+    elec_mode: 'none',
+  });
+  const beds = room.rooms[0].beds.map((b) => b.id);
+  const rahul = await api('post', '/tenants', {
+    name: 'Rahul Verma',
+    mobile: '9845022222',
+    move_in: ago(40),
+    bed_id: beds[0],
+  });
+  await api('post', '/tenants', {
+    name: 'Imran Shaikh',
+    mobile: '9845044444',
+    move_in: ago(40),
+    bed_id: beds[1],
+  });
+  await api('post', `/tenants/${rahul.id}/entries`, {
+    type: 'opening_dues',
+    amount: 650000,
+    date: ago(35),
+    note: 'Last month rent',
+    idempotency_key: 'e2e-dues-opening-0001',
+  });
+  await api('post', `/tenants/${rahul.id}/entries`, {
+    type: 'payment',
+    amount: 200000,
+    mode: 'cash',
+    date: today,
+    idempotency_key: 'e2e-dues-payment-0001',
+  });
+
+  // Home: live summary.
+  await page.goto(base + '/');
+  await page.getByRole('heading', { name: 'Highest dues' }).waitFor();
+  await page.getByText('Rahul Verma').first().waitFor();
+  await noSidewaysScroll(page, 'home');
+  await noA11yProblems(page, 'home');
+  await shot(page, 'phone-home.png');
+
+  // Dues: remind on WhatsApp, with the UPI ID; it is recorded.
+  await menu(page).getByRole('link', { name: 'More' }).click();
+  await page.getByRole('link', { name: 'Dues & reminders' }).click();
+  await heading(page, 'Dues & reminders').waitFor();
+  await page.getByText('35 days late').waitFor();
+  await page.getByText('Not reminded yet').waitFor();
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('button', { name: 'Remind Rahul Verma on WhatsApp' }).click();
+  await (await popup).waitForLoadState();
+  await page.getByText(/^Reminded /).waitFor();
+  const msg = decodeURIComponent(new URL(sent[0]).searchParams.get('text'));
+  assert.match(
+    msg,
+    /Hi Rahul, this is Sai Krupa PG\. Your pending amount is ₹4,500 for bed G01-1\. Please pay by UPI to saikrupa@okaxis/,
+  );
+  assert.match(sent[0], /wa\.me\/919845022222/);
+  await page.getByRole('heading', { name: 'Paperwork pending' }).waitFor();
+  await noSidewaysScroll(page, 'dues');
+  await noA11yProblems(page, 'dues');
+  await shot(page, 'phone-dues.png');
+
+  // Desk: complaint start → resolve; visitor in → out; notice.
+  await page.goto(base + '/desk');
+  await heading(page, 'Front desk').waitFor();
+  await page.getByRole('button', { name: '+ Complaint' }).click();
+  const cf = page.getByRole('form', { name: 'New complaint' });
+  await cf.getByLabel('Category').selectOption('plumbing');
+  await cf.getByLabel('Room').selectOption({ label: 'G01' });
+  await cf.getByLabel('What is wrong').fill('Bathroom tap leaking');
+  await cf.getByRole('button', { name: 'Log complaint' }).click();
+  await page.getByText('Bathroom tap leaking').waitFor();
+  await page.getByRole('button', { name: 'Start' }).click();
+  await page.getByText('In progress', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '+ Visitor' }).click();
+  const vf = page.getByRole('form', { name: 'Visitor in' });
+  await vf.getByLabel('Visitor name').fill('Mr. Shaikh (father)');
+  await vf.getByLabel('Visiting').selectOption({ label: 'Imran Shaikh · G01-2' });
+  await vf.getByRole('button', { name: 'Sign in' }).click();
+  await page.getByText('Inside', { exact: true }).waitFor();
+  await page.getByRole('button', { name: '+ Notice' }).click();
+  const nf = page.getByRole('form', { name: 'Post a notice' });
+  await nf.getByLabel('Notice').fill('Water supply off on Sunday, 10 am to 1 pm.');
+  await nf.getByRole('button', { name: 'Post' }).click();
+  await page.getByText('Water supply off on Sunday, 10 am to 1 pm.').waitFor();
+  await noSidewaysScroll(page, 'desk');
+  await noA11yProblems(page, 'desk');
+  await shot(page, 'phone-desk.png');
+  await page.getByRole('button', { name: 'Resolve' }).click();
+  await page.getByText('Resolved', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Sign out Mr. Shaikh (father)' }).click();
+  await page.getByText('Inside', { exact: true }).waitFor({ state: 'detached' });
+
+  // Expenses: add, then void with a reason (stays on the list).
+  await page.goto(base + '/expenses');
+  await heading(page, 'Expenses').waitFor();
+  await page.getByRole('button', { name: '+ Add expense' }).click();
+  const ef = page.getByRole('form', { name: 'Add expense' });
+  await ef.getByLabel('Category').selectOption('food');
+  await ef.getByLabel('Amount').fill('1250');
+  await ef.getByLabel('Note').fill('Vegetables for the week');
+  await ef.getByRole('button', { name: 'Save expense' }).click();
+  await page.getByText('Vegetables for the week').waitFor();
+  await page.getByRole('button', { name: '+ Add expense' }).click();
+  await ef.getByLabel('Category').selectOption('repairs');
+  await ef.getByLabel('Amount').fill('800');
+  await ef.getByRole('button', { name: 'Save expense' }).click();
+  await page.getByText('Repairs & maintenance').first().waitFor();
+  await page
+    .locator('.card', { hasText: 'Repairs & maintenance' })
+    .getByRole('button', { name: 'Void' })
+    .click();
+  await page.getByLabel('Why void it?').fill('Paid by the building owner');
+  await page.getByRole('button', { name: 'Void expense' }).click();
+  await page.getByText('Paid by the building owner').waitFor();
+  await page.locator('.kpi', { hasText: 'Spent in' }).getByText('₹1,250').waitFor();
+  await noSidewaysScroll(page, 'expenses');
+  await noA11yProblems(page, 'expenses');
+  await shot(page, 'phone-expenses.png');
+
+  // Reports.
+  await page.goto(base + '/reports');
+  await heading(page, 'Reports').waitFor();
+  await page.getByRole('heading', { name: 'Occupancy by room type (today)' }).waitFor();
+  await page.getByRole('row', { name: /Non-AC · 3-sharing · balcony 3 2 0 1/ }).waitFor();
+  await noSidewaysScroll(page, 'reports');
+  await noA11yProblems(page, 'reports');
+  await shot(page, 'phone-reports.png');
+
+  // Activity log: every step above is there.
+  await page.goto(base + '/activity');
+  await heading(page, 'Activity log').waitFor();
+  for (const a of [
+    'Expense voided',
+    'Complaint updated',
+    'Visitor out',
+    'Notice posted',
+    'Reminded about dues',
+  ])
+    await page.getByText(a, { exact: true }).first().waitFor();
+  await noA11yProblems(page, 'activity');
+  await shot(page, 'phone-activity.png');
+
+  // A caretaker: dues and desk, but no expenses, reports or activity.
+  const care = newMobile();
+  await api('post', '/staff', {
+    name: 'Ramesh K',
+    mobile: care,
+    role: 'caretaker',
+    password: PASSWORD,
+    property_ids: [pid],
+  });
+  const c = await open(PHONE);
+  await signIn(c.page, care);
+  await menu(c.page).getByRole('link', { name: 'More' }).click();
+  await heading(c.page, 'More').waitFor();
+  await c.page.getByRole('link', { name: 'Front desk' }).waitFor();
+  for (const n of ['Expenses', 'Reports', 'Activity log'])
+    assert.equal(await c.page.getByRole('link', { name: n }).count(), 0, `caretaker sees no ${n}`);
+  await c.page.goto(base + '/expenses');
+  await c.page.getByText(/isn’t allowed/).waitFor();
+
+  // Laptop: Home and Reports side by side.
+  const lap = await open(LAPTOP);
+  await signIn(lap.page, me.user.mobile.replace(/^\+91/, ''));
+  await lap.page.getByRole('heading', { name: 'Coming up' }).waitFor();
+  await noA11yProblems(lap.page, 'laptop home');
+  await shot(lap.page, 'laptop-home-summary.png');
+  await lap.page.goto(base + '/reports');
+  await lap.page.getByRole('heading', { name: 'Profit and loss' }).waitFor();
+  await shot(lap.page, 'laptop-reports.png');
+
+  for (const p of [problems, c.problems, lap.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), c.context.close(), lap.context.close()]);
+  assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
+});
+
+test('every screen at 390 px, light and dark: no sideways scroll, no accessibility problems, no errors; renew and undo', async () => {
+  const { context, page, problems } = await open(PHONE, { colorScheme: 'light' });
+  await signUp(page, { name: 'Sunita Rao', pg: 'Every Screen PG' });
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](`${base}/api/properties/${pid}${p}`, { data });
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const now = new Date(Date.now() + 330 * 60_000);
+  const today = now.toISOString().slice(0, 10);
+  const ago = (n) => new Date(now.getTime() - n * 864e5).toISOString().slice(0, 10);
+  const ahead = (n) => new Date(now.getTime() + n * 864e5).toISOString().slice(0, 10);
+  await page.request.patch(`${base}/api/properties/${pid}`, {
+    data: { first_bill_month: today.slice(0, 7) },
+  });
+  const floor = await api('post', '/floors', { name: 'First floor' });
+  const room = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['101', '102'],
+    sharing: 2,
+    ac: true,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 900000,
+    elec_mode: 'none',
+  });
+  const beds = room.rooms.flatMap((r) => r.beds.map((b) => b.id));
+  const yearly = await api('post', '/tenants', {
+    name: 'Arjun Nair',
+    mobile: '9845055555',
+    move_in: ago(330),
+    bed_id: beds[0],
+    agreement_type: 'yearly',
+    deposit_agreed: 1800000,
+  });
+  const leaver = await api('post', '/tenants', {
+    name: 'Divya Menon',
+    mobile: '9845066666',
+    move_in: ago(20),
+    bed_id: beds[1],
+  });
+  await api('post', '/tenants', {
+    name: 'Kiran Das',
+    mobile: '9845077777',
+    move_in: ahead(12),
+    bed_id: beds[2],
+  });
+  await api('post', `/billing/${today.slice(0, 7)}/generate`, {});
+  const pay = await api('post', `/tenants/${yearly.id}/entries`, {
+    type: 'payment',
+    amount: 500000,
+    mode: 'cash',
+    date: today,
+    idempotency_key: 'e2e-sweep-payment-0001',
+  });
+  await api('post', '/expenses', {
+    date: today,
+    category: 'internet',
+    amount: 150000,
+    idempotency_key: 'e2e-sweep-expense-01',
+  });
+  await api('post', '/complaints', { category: 'wifi', description: 'Wi-Fi drops every evening' });
+  await api('post', '/visitors', { name: 'Rohan (friend)' });
+  await api('post', '/notices', { text: 'Rent is due by the 5th.' });
+  const inv = (await api('get', `/billing/${today.slice(0, 7)}`)).bills[0].id;
+  const dv = await api('get', `/tenants/${leaver.id}`);
+  const st = await api('post', `/tenants/${leaver.id}/settlement`, {
+    version: dv.version,
+    move_out: today,
+    checklist: { inspected: true, keys: true, belongings: true },
+  });
+
+  // Renew the fixed-term agreement from the tenant page.
+  await page.goto(`${base}/tenants/${yearly.id}`);
+  await heading(page, 'Arjun Nair').waitFor();
+  await page.getByRole('button', { name: 'Renew agreement' }).click();
+  const af = page.getByRole('form', { name: 'Agreement' });
+  await af.getByLabel('Months').fill('11');
+  await af.getByText('Signed by the tenant').click();
+  await af.getByRole('button', { name: 'Save agreement' }).click();
+  await page.getByText('Agreement saved').waitFor();
+
+  // Undo the settlement (owner, with a reason): Divya is back in her bed.
+  await page.goto(`${base}/settlements/${st.id}`);
+  await heading(page, 'Settlement: Divya Menon').waitFor();
+  await page.getByRole('button', { name: 'Undo this settlement' }).click();
+  await page.getByLabel('Reason').fill('Settled the wrong tenant');
+  await page.getByRole('button', { name: 'Yes, undo' }).click();
+  await page.getByText(/This settlement was undone on/).waitFor();
+  await shot(page, 'phone-settlement-undone.png');
+  await page.goto(`${base}/beds`);
+  await page.getByRole('button', { name: /^Bed 101-2, Occupied/ }).waitFor();
+
+  const paths = [
+    '/',
+    '/beds',
+    '/tenants',
+    '/tenants/new',
+    `/tenants/${yearly.id}`,
+    `/tenants/${yearly.id}/edit`,
+    `/tenants/${yearly.id}/shift`,
+    `/tenants/${leaver.id}/move-out`,
+    '/tenants/import',
+    '/payments',
+    '/payments/new',
+    `/receipts/${pay.id}`,
+    '/deposits',
+    '/billing',
+    `/invoices/${inv}`,
+    '/dues',
+    '/move-out',
+    `/settlements/${st.id}`,
+    '/desk',
+    '/expenses',
+    '/reports',
+    '/activity',
+    '/settings',
+    `/settings/pgs/${pid}`,
+    '/settings/staff/new',
+    '/settings/rooms',
+    '/settings/rooms/new',
+    '/account',
+    '/more',
+  ];
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const p of paths) {
+      await page.goto(base + p);
+      await page.locator('h1').first().waitFor();
+      await page
+        .getByText('Loading…')
+        .first()
+        .waitFor({ state: 'detached', timeout: 10_000 })
+        .catch(() => {});
+      assert.equal(
+        await page
+          .getByRole('alert')
+          .filter({ hasText: /went wrong|not found/i })
+          .count(),
+        0,
+        `${p}: error shown`,
+      );
+      await noSidewaysScroll(page, `${scheme} ${p}`);
+      await noA11yProblems(page, `${scheme} ${p}`);
+    }
+  }
+  assert.deepEqual(problems, [], 'no console errors on any screen');
+  await context.close();
   assert.ok(!/"level":"error"/.test(output), 'no server errors:\n' + output);
 });

@@ -1,6 +1,8 @@
-# Apka PG — STAGING on Render (Blueprint).
-# Render → New → Blueprint → pick the Apka-PG repo. Creates a web service and its own PostgreSQL.
-# Production is set up separately at milestone 8.
+# Apka PG on Render (Blueprint): STAGING and PRODUCTION, each with its own PostgreSQL.
+# Render → New → Blueprint → pick the Apka-PG repo.
+#  - Staging deploys every merge to main, after GitHub CI passes. Try things there first.
+#  - Production never deploys by itself: in Render, open apka-pg-prod → Manual Deploy →
+#    "Deploy latest commit", once staging looks right. Its database is separate from staging's.
 services:
   - type: web
     name: apka-pg-staging
@@ -36,6 +38,36 @@ services:
       - key: R2_BUCKET
         sync: false
 
+  - type: web
+    name: apka-pg-prod
+    runtime: node
+    region: singapore
+    plan: standard
+    branch: main
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: 'off' # deploy by hand after checking staging
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: '22'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: apka-pg-prod-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+
 databases:
   - name: apka-pg-staging-db
     databaseName: apka_pg
@@ -44,4 +76,14 @@ databases:
     plan: basic-256mb
     postgresMajorVersion: '16'
     # Reachable only from Render services in this account, not from the internet.
+    ipAllowList: []
+
+  # Production data. A paid Render PostgreSQL plan takes daily backups with point-in-time
+  # recovery; on top of that, take your own copy with `npm run backup` (see README).
+  - name: apka-pg-prod-db
+    databaseName: apka_pg
+    user: apka_pg
+    region: singapore
+    plan: basic-1gb
+    postgresMajorVersion: '16'
     ipAllowList: []

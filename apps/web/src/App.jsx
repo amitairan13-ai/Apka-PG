@@ -10,7 +10,10 @@ import { Toasts } from './toast.jsx';
 import { describe, useHealth } from './useHealth.js';
 import { Account } from './screens/account.jsx';
 import { SignIn, SignUp } from './screens/auth.jsx';
-import { BedMap, Kpis } from './screens/beds.jsx';
+import { BedMap } from './screens/beds.jsx';
+import { Billing, InvoicePage } from './screens/billing.jsx';
+import { MoveOutHome, SettlePage, SettlementPage } from './screens/moveout.jsx';
+import { Activity, Desk, Dues, Expenses, HomeSummary, Reports } from './screens/desk.jsx';
 import { CollectPayment, DepositRegister, Payments, PublicReceipt, ReceiptPage } from './screens/money.jsx';
 import { RoomAdd, RoomEdit, RoomsSetup } from './screens/rooms.jsx';
 import { TenantImport } from './screens/tenantImport.jsx';
@@ -131,51 +134,43 @@ function HomeInner({ health, onRetry, s, pg }) {
       </h1>
       <p class="lead">Rent, beds, tenants and deposits for your PG — in one place, on your phone.</p>
       <StatusLine health={health} onRetry={onRetry} />
-      {hasRooms && (
-        <section aria-labelledby="today">
-          <div class="section-head">
-            <h2 id="today">Beds today</h2>
-            <Link href="/beds" class="btn btn-small btn-ghost">
-              Bed map
-            </Link>
-          </div>
-          <Kpis totals={totals} />
-        </section>
-      )}
+      {hasRooms && <HomeSummary key={pg.id} pg={pg} />}
 
-      <h2>Get started</h2>
-      <ol class="steps">
-        {steps.map((st, i) => {
-          const inner = (
-            <>
-              <span class={`step-no${st.done ? ' done' : ''}`} aria-hidden="true">
-                {st.done ? <Icon name="check" size={18} /> : i + 1}
-              </span>
-              <span class="step-body">
-                <b>{st.title}</b>
-                <span class="mut">{st.text}</span>
-                {st.done ? (
-                  <span class="tag tag-ok">Done</span>
-                ) : st.ready ? null : (
-                  <span class="tag">Coming soon</span>
+      {!hasTenants && <h2>Get started</h2>}
+      {!hasTenants && (
+        <ol class="steps">
+          {steps.map((st, i) => {
+            const inner = (
+              <>
+                <span class={`step-no${st.done ? ' done' : ''}`} aria-hidden="true">
+                  {st.done ? <Icon name="check" size={18} /> : i + 1}
+                </span>
+                <span class="step-body">
+                  <b>{st.title}</b>
+                  <span class="mut">{st.text}</span>
+                  {st.done ? (
+                    <span class="tag tag-ok">Done</span>
+                  ) : st.ready ? null : (
+                    <span class="tag">Coming soon</span>
+                  )}
+                </span>
+                {st.href && <Icon name="chevron" size={18} class="chev" />}
+              </>
+            );
+            return (
+              <li key={st.title}>
+                {st.href ? (
+                  <Link href={st.href} class="step">
+                    {inner}
+                  </Link>
+                ) : (
+                  <div class="step">{inner}</div>
                 )}
-              </span>
-              {st.href && <Icon name="chevron" size={18} class="chev" />}
-            </>
-          );
-          return (
-            <li key={st.title}>
-              {st.href ? (
-                <Link href={st.href} class="step">
-                  {inner}
-                </Link>
-              ) : (
-                <div class="step">{inner}</div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+              </li>
+            );
+          })}
+        </ol>
+      )}
     </>
   );
 }
@@ -347,8 +342,10 @@ function SignedInApp({ path, s, health, recheck }) {
 
   let screen;
   const m = path.match(/^\/settings\/(pgs|staff|rooms)\/([^/]+)$/);
-  const t = path.match(/^\/tenants\/([0-9a-f-]{36})(?:\/(edit|shift))?$/);
+  const t = path.match(/^\/tenants\/([0-9a-f-]{36})(?:\/(edit|shift|move-out))?$/);
   const rc = path.match(/^\/receipts\/([0-9a-f-]{36})$/);
+  const inv = path.match(/^\/invoices\/([0-9a-f-]{36})$/);
+  const stl = path.match(/^\/settlements\/([0-9a-f-]{36})$/);
   if (path === '/') screen = <Home health={health} onRetry={recheck} s={s} />;
   else if (path === '/account') screen = <Account />;
   else if (path === '/settings') screen = <SettingsHome />;
@@ -364,6 +361,8 @@ function SignedInApp({ path, s, health, recheck }) {
         <TenantEdit id={t[1]} />
       ) : t[2] === 'shift' ? (
         <ShiftBed id={t[1]} />
+      ) : t[2] === 'move-out' ? (
+        <SettlePage id={t[1]} />
       ) : (
         <TenantPage id={t[1]} />
       );
@@ -371,6 +370,15 @@ function SignedInApp({ path, s, health, recheck }) {
   else if (path === '/payments/new') screen = <CollectPayment />;
   else if (path === '/deposits') screen = <DepositRegister />;
   else if (rc) screen = <ReceiptPage id={rc[1]} />;
+  else if (path === '/billing') screen = <Billing />;
+  else if (inv) screen = <InvoicePage id={inv[1]} />;
+  else if (path === '/move-out') screen = <MoveOutHome />;
+  else if (path === '/dues') screen = <Dues />;
+  else if (path === '/desk') screen = <Desk />;
+  else if (path === '/expenses') screen = <Expenses />;
+  else if (path === '/reports') screen = <Reports />;
+  else if (path === '/activity') screen = <Activity />;
+  else if (stl) screen = <SettlementPage id={stl[1]} />;
   else if (path === '/settings/rooms') screen = <RoomsSetup />;
   else if (path === '/settings/rooms/new') screen = <RoomAdd />;
   else if (m && m[1] === 'rooms') screen = <RoomEdit id={m[2]} />;
@@ -476,7 +484,7 @@ export function App() {
     if (s.status === 'in' && (path === '/signin' || path === '/signup')) navigate('/', { replace: true });
   }, [s.status, path]);
 
-  // A receipt shared on WhatsApp opens for anyone with the link, signed in or not.
+  // A receipt or bill shared on WhatsApp opens for anyone with the link, signed in or not.
   const shared = path.match(/^\/r\/([A-Za-z0-9_-]{1,100})$/);
   if (shared)
     return (

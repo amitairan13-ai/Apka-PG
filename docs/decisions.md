@@ -77,3 +77,66 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
 | Roles             | Caretaker: collect and share. Owner / manager: also charges, credits, refunds, opening balances, reversals, deposit refund/keep  | Brief §4                                                                             |
 | Cancelling        | A booking with dues or an advance must be settled first; a held deposit is refunded, kept, or split                              | No money left behind on a cancelled tenant                                           |
 | Not yet           | Invoices, pro-rata, electricity, FIFO allocation, late fees, rent revision → Milestone 5; settlement → Milestone 6               | They need invoices                                                                   |
+
+## 2026-12-05 — Milestone 5: monthly billing
+
+| Topic             | Decision                                                                                                                             | Why                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Defaults          | Calendar month, due on the 5th, 3 grace days, late fee ₹200, electricity ₹10 a unit, no GST; all changeable in PG settings           | Amit's choice (option 1 of the plan)                                             |
+| Bill period       | Calendar: 1st to last day. From move-in: same date each month; a 29th–31st move-in uses the month's last day when it's shorter       | No gaps or overlaps between periods (tested every day of the month for 3 years)  |
+| Cycle locked      | The bill period type can't change once a PG has bills (database trigger)                                                             | Old bills must never shift                                                       |
+| Pro-rata          | Part months charged by days stayed, rounded to whole rupees (half up); a full month exactly as agreed                                | Money rules 4 and 8                                                              |
+| **Electricity**   | **Meter units are billed a month later: November's reading goes on December's bill.** First billing month has no meter electricity   | **Changed from the plan:** meters are read at month end, after that month's bill |
+| Electricity split | A room's units × rate, shared by bed-days among people billed that month; shares in whole rupees, the rest to the longest stay       | Money rule 7; shares add up exactly (1,000 random rooms tested)                  |
+| Readings          | Owner, manager and caretaker enter them; a reading used on a bill is locked (app and database)                                       | Amit's choice (option 3); a billed reading can't silently change                 |
+| Generate          | Preview first; Make bills is all-or-nothing, needs every meter room read, never makes a second bill for the same tenant and month    | Money rules 5 and 6; two people pressing it together make one set (tested)       |
+| Which months      | From the PG's "Bills start from" month up to next month; only by pressing Generate (no automatic runs)                               | Amit's choice (option 4); older dues go in as opening dues                       |
+| Bill numbers      | `CODE/INV/FY/0001`, separate from receipt numbers, restarting each 1 April                                                           | Amit's choice (option 2)                                                         |
+| Frozen bills      | Bills and their lines refuse UPDATE / DELETE. A wrong bill is cancelled (a reversal with a reason), which also cancels its late fee  | Money rule 3                                                                     |
+| Oldest first      | Every payment and credit pays the oldest charge first; status per bill: paid, part paid, unpaid, overdue, cancelled                  | Money rule 10 (1,000 random histories tested)                                    |
+| Overdue           | Unpaid after due date + grace days. Opening dues (from before Apka PG) count as overdue at once. Bed map shows only overdue          | A bill made today shouldn't turn the bed red                                     |
+| Late fee          | Once per bill ever (unique in the database), only while overdue; a waived (reversed) late fee is never added again                   | Money rule 11                                                                    |
+| Rent changes      | "Change rent" from a month not yet billed; the tenant form can't change rent or move-in date once there are bills (database trigger) | Old bills keep the rent they were made with                                      |
+| Not yet           | Move-out settlement → Milestone 6 (done); reminders and dues list → Milestone 7 (done)                                               |                                                                                  |
+
+## 2026-12-05 — Milestone 6: notice, move-out settlement, agreements
+
+| Topic            | Decision                                                                                                                                                        | Why                                                              |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Notice           | Owner or manager records notice date and last day; warnings (short notice, lock-in) are shown before saving; withdrawing needs a reason                         | Disputes start at notice                                         |
+| Short notice     | Charged by default: rent × days short ÷ 30, whole rupees; owner or manager can waive it, with a reason that is kept                                             | Amit's choice (option 2)                                         |
+| Rent at move-out | Unused days of a bill that runs past the move-out day are credited back; days not yet billed are charged, same pro-rata rules as bills                          | Money rule 8: pay only for days stayed                           |
+| **Electricity**  | **Meter rooms are read on the move-out day.** Units so far are split by bed-days; the leaver pays their share now; roommates are later billed only what is left | Amit's choice (option 1); every unit paid exactly once           |
+| Deposit          | Pays the dues first; what's left is refunded (mode and UTR recorded); any advance is refunded too; anything still owed stays on the tenant                      | Money rule 9; the database checks the arithmetic                 |
+| One step         | Ledger rows, bed freed, tenant marked left and the statement are saved together in one transaction; a tenant can be settled once                                | Never half a move-out (two people pressing it together make one) |
+| Frozen           | A settlement and its meter cuts can't be changed or deleted (database triggers); no new bills for a settled tenant                                              | Money rule 3                                                     |
+| Undo             | Owner only, with a reason, only while the bed is still free and before the move-out electricity was billed; every row reversed, both kept on record             | Amit's choice (option 3)                                         |
+| Back-dating      | Move-out day can be up to 60 days back, never in the future or before move-in                                                                                   | Amit's choice (option 4)                                         |
+| Agreements       | Monthly, or fixed term (start, months, signed or not); each change records the earlier terms in the audit log                                                   | Tenant data is sacred                                            |
+| Statement        | Printable, with a private WhatsApp link that shows no phone number or UTR; dates in India time                                                                  | Same as receipts and bills                                       |
+
+## 2026-12-06 — Milestone 7: dues & reminders, desk, expenses, reports, activity
+
+| Topic        | Decision                                                                                                                                  | Why                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| Dues list    | Everyone who owes, oldest due first, with days late and "past grace"; worked out from the ledger, never stored                            | Money rules 1 and 10                          |
+| Reminders    | WhatsApp text with the first name, amount, bed and the PG's UPI ID; "reminded" is recorded (a second tap within a minute is the same one) | Who was chased, and when, is on record        |
+| Paperwork    | KYC, police verification and unsigned agreements of current tenants                                                                       | Brief §6                                      |
+| Complaints   | Open → in progress → resolved, never backwards; what was reported can't be edited; never deleted (database trigger)                       | Same "nothing silently changes" rule as money |
+| Visitors     | Signed in and out once; the entry can't be changed or deleted                                                                             | A log that can be trusted                     |
+| Notice board | Taking a notice down hides it; it stays in the database                                                                                   | Nothing is deleted                            |
+| Expenses     | Owner and manager only; a wrong one is voided with a reason and stays on the list; a repeat tap saves once                                | Brief §4 (caretakers can't); money rule 2     |
+| Reports      | Billed = bills not cancelled; collected = rent receipts not reversed; deposits shown apart; owner and manager only                        | Figures must match the statements             |
+| Chart        | One bar per month: collected out of billed, with the rupee figures printed next to it                                                     | One colour, readable in light, dark and print |
+| Activity log | Owner and manager; the owner also sees account-wide entries (staff, sign-ins); pages of 100; only safe fields shown                       | Money rule 16 without showing ids or secrets  |
+| Caretakers   | See dues, reminders and the desk; not expenses, reports or the activity log                                                               | Brief §4                                      |
+
+## 2026-12-06 — Milestone 8: tests of every flow, backups, production
+
+| Topic         | Decision                                                                                                                         | Why                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Screen sweep  | Every screen opened at 390 px in light and dark mode: no sideways scroll, no accessibility problems, no console or server errors | Definition of done, checked on every change |
+| Backups       | Render's own daily backups, plus `npm run backup`: pg_dump plus a fingerprint (rows and a content hash of every table)           | Money rule 17                               |
+| Restore       | Only into a new, empty database; all-or-nothing; then every table is compared with the fingerprint                               | A restore can never overwrite live data     |
+| Restore drill | Runs in `npm test` on every change: data → backup → restore → identical, rules still enforced, app signs in on the copy          | "A tested restore", every time, not once    |
+| Production    | Separate Render service and database; deploys only when the owner presses Manual Deploy, after staging                           | Nothing reaches tenants untested            |

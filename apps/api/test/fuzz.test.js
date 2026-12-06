@@ -31,6 +31,39 @@ const JUNK = [
 ];
 
 const FIELDS = [
+  'category',
+  'description',
+  'assignee_id',
+  'room_id',
+  'text',
+  'status',
+  'notice_date',
+  'last_day',
+  'move_out',
+  'waive_short_notice',
+  'waive_reason',
+  'meter',
+  'charges',
+  'checklist',
+  'refund_mode',
+  'refund_reference',
+  'type',
+  'months',
+  'signed',
+  'start',
+  'reason',
+  'dry_run',
+  'opening',
+  'closing',
+  'from_month',
+  'rent',
+  'billing_cycle',
+  'due_day',
+  'grace_days',
+  'late_fee',
+  'unit_rate',
+  'gst_pct',
+  'first_bill_month',
   'name',
   'mobile',
   'password',
@@ -127,7 +160,46 @@ test('junk in every field of every route never causes a server error', async () 
     idempotency_key: 'fuzz-payment-key-0001',
   });
   const eid = pay.body.id;
+  const thisMonth = todayIndia().slice(0, 7);
+  await a.patch(`/properties/${propertyId}`, { first_bill_month: thisMonth });
+  const gen = await a.post(`${pg}/billing/${thisMonth}/generate`, {});
+  assert.equal(gen.status, 201, JSON.stringify(gen.body));
+  const bills = (await a.get(`${pg}/billing/${thisMonth}`)).body.bills;
+  const iid = bills[0].id;
+  const cid = (await a.post(`${pg}/complaints`, { category: 'other', description: 'Fuzz complaint' })).body
+    .id;
+  const vid = (await a.post(`${pg}/visitors`, { name: 'Fuzz visitor' })).body.id;
+  const nid = (await a.post(`${pg}/notices`, { text: 'Fuzz notice' })).body.id;
+  const xid = (
+    await a.post(`${pg}/expenses`, {
+      date: todayIndia(),
+      category: 'other',
+      amount: 100,
+      idempotency_key: 'fuzz-expense-key-0001',
+    })
+  ).body.id;
   const routes = [
+    ['POST', `${pg}/tenants/${tid}/reminded`],
+    ['POST', `${pg}/complaints`],
+    ['POST', `${pg}/complaints/${cid}/status`],
+    ['POST', `${pg}/complaints/${cid}/assign`],
+    ['POST', `${pg}/visitors`],
+    ['POST', `${pg}/visitors/${vid}/out`],
+    ['POST', `${pg}/notices`],
+    ['POST', `${pg}/notices/${nid}/remove`],
+    ['POST', `${pg}/expenses`],
+    ['POST', `${pg}/expenses/${xid}/void`],
+    ['POST', `${pg}/billing/${thisMonth}/generate`],
+    ['POST', `${pg}/tenants/${tid}/notice`],
+    ['POST', `${pg}/tenants/${tid}/notice/withdraw`],
+    ['POST', `${pg}/tenants/${tid}/agreement`],
+    ['POST', `${pg}/tenants/${tid}/settlement`],
+    ['POST', `${pg}/settlements/${tid}/undo`],
+    ['POST', `${pg}/billing/${thisMonth}/late-fees`],
+    ['PUT', `${pg}/meter-readings/${thisMonth}/${roomId}`],
+    ['POST', `${pg}/tenants/${tid}/rent`],
+    ['POST', `${pg}/invoices/${iid}/link`],
+    ['POST', `${pg}/invoices/${iid}/link/off`],
     ['POST', `${pg}/tenants/${tid}/entries`],
     ['POST', `${pg}/entries/${eid}/reverse`],
     ['POST', `${pg}/entries/${eid}/link`],
@@ -178,12 +250,20 @@ test('junk in every field of every route never causes a server error', async () 
       `${pg}/rooms/${id}`,
       `${pg}/tenants/${id}/account`,
       `${pg}/entries/${id}/receipt`,
+      `${pg}/invoices/${id}`,
+      `${pg}/settlements/${id}`,
+      `${pg}/billing/${id}`,
       `/r/${id}`,
       `${pg}/payments?from=${id}&q=${id}`,
+      `${pg}/expenses?month=${id}`,
+      `${pg}/reports?month=${id}`,
+      `${pg}/activity?before=${id}`,
+      `${pg}/complaints/${id}/status`,
     ]) {
       const r = await a.get(p);
       calls++;
-      assert.ok([400, 404].includes(r.status), `${p} → ${r.status}`);
+      const ok = [400, 404].includes(r.status) || (id === '1' && p.includes('/activity') && r.status === 200);
+      assert.ok(ok, `${p} → ${r.status}`);
     }
   }
   assert.ok(calls > 2000);

@@ -99,6 +99,12 @@ test('staff: caretaker and manager see only their PGs and none of the owner-only
     'tenant.manage',
     'money.view',
     'money.collect',
+    'billing.view',
+    'billing.meter',
+    'dues.view',
+    'dues.remind',
+    'desk.view',
+    'desk.manage',
   ]);
   assert.equal((await care.a.get(`/properties/${p2}`)).status, 404, 'not assigned = invisible');
   assert.equal((await mgr.a.get('/properties')).body.length, 2);

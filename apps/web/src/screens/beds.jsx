@@ -167,7 +167,7 @@ function MapBody({ data, owner, canAdd }) {
         ))}
         <li>
           <i class="sw due" aria-hidden="true" />
-          Has dues
+          Overdue
         </li>
       </ul>
 
@@ -229,7 +229,7 @@ function RoomCard({ room, vacantOnly, picked, onPick, owner, canAdd }) {
               type="button"
               class={`bed ${cls}${b.dues ? ' due' : ''}${off ? ' off' : ''}`}
               aria-pressed={picked === b.id ? 'true' : 'false'}
-              aria-label={`Bed ${b.label}, ${label}${b.tenant ? `, ${b.tenant.name}` : ''}${b.dues ? ', has dues' : ''}`}
+              aria-label={`Bed ${b.label}, ${label}${b.tenant ? `, ${b.tenant.name}` : ''}${b.dues ? ', overdue dues' : ''}`}
               onClick={() => onPick(picked === b.id ? null : b.id)}
             >
               <b>Bed {b.bed_no}</b>

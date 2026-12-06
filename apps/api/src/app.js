@@ -11,6 +11,10 @@ import { crossSiteGuard, loadUser } from './auth/middleware.js';
 import { authRoutes } from './routes/auth.js';
 import { propertyRoutes } from './routes/properties.js';
 import { roomRoutes } from './routes/rooms.js';
+import { billingRoutes } from './routes/billing.js';
+import { moveOutRoutes } from './routes/moveout.js';
+import { deskRoutes } from './routes/desk.js';
+import { duesRoutes } from './routes/dues.js';
 import { moneyRoutes, publicReceiptRoutes } from './routes/money.js';
 import { tenantImportRoutes } from './routes/tenantImport.js';
 import { tenantRoutes } from './routes/tenants.js';
@@ -34,7 +38,7 @@ function withTimeout(promise, ms, label) {
  */
 export function createApp({ pool, config, logger, storage = createStorage(config) }) {
   const app = express();
-  app.set('trust proxy', 1); // behind Render's proxy: req.ip is the real visitor
+  app.set('trust proxy', 1); // behind the host's proxy (Railway or Render): req.ip is the real visitor
   app.set('etag', false);
 
   // Request id: ties together every log line for one request.
@@ -86,6 +90,10 @@ export function createApp({ pool, config, logger, storage = createStorage(config
   api.use('/properties/:propertyId', tenantImportRoutes({ pool, config }));
   api.use('/properties/:propertyId', tenantRoutes({ pool, config, storage }));
   api.use('/properties/:propertyId', moneyRoutes({ pool, config }));
+  api.use('/properties/:propertyId', billingRoutes({ pool, config }));
+  api.use('/properties/:propertyId', moveOutRoutes({ pool }));
+  api.use('/properties/:propertyId', duesRoutes({ pool }));
+  api.use('/properties/:propertyId', deskRoutes({ pool }));
   api.use('/r', publicReceiptRoutes({ pool }));
   api.use('/staff', staffRoutes({ pool, config }));
 

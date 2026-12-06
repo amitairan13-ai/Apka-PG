@@ -1,5 +1,6 @@
 // Test helpers: every test file gets its own brand-new PostgreSQL database, dropped afterwards.
 import { randomBytes } from 'node:crypto';
+import net from 'node:net';
 import pg from 'pg';
 import { createApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
@@ -140,4 +141,36 @@ export async function signUpOwner(base, extra = {}) {
   });
   if (r.status !== 201) throw new Error('signup failed: ' + JSON.stringify(r.body));
   return { a, mobile, profile: r.body, propertyId: r.body.properties[0].id };
+}
+
+/** A port nobody is using right now, chosen by the operating system. */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+/**
+ * Waits for a spawned server to log "Apka PG started", then for /api/health to answer.
+ * Only checks health once the server is listening, and every check has a time limit, so a
+ * check can never hang. Resolves to the health response, or null after `ms`.
+ */
+export async function waitForServer(base, output, ms = 20_000) {
+  const until = Date.now() + ms;
+  while (Date.now() < until && !/Apka PG started/.test(output())) {
+    if (/"level":"error"/.test(output())) return null;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  while (Date.now() < until) {
+    const r = await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2000) }).catch(() => null);
+    if (r?.ok) return r;
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  return null;
 }
