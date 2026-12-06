@@ -8,6 +8,7 @@ import {
   FormError,
   MobileField,
   PasswordField,
+  PhoneField,
   Segmented,
   Submit,
   TextField,
@@ -20,6 +21,7 @@ import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
 import { dependents, PRESETS, ROLE_INFO, roleFor, roleName, SWITCH_GROUPS, withNeeds } from '../team.js';
 import { formatMobile } from './account.jsx';
+import { phoneForInput } from '../phone.js';
 import { BackLink, lastActive, LoadError, Loading, NotFoundInline, OwnerOnly } from './settings.jsx';
 
 const STATUS = {
@@ -344,6 +346,7 @@ function PersonAdd({ s, team }) {
   const f = useForm({
     name: '',
     mobile: '',
+    alt_mobile: '',
     how: 'invite',
     password: '',
     access: {
@@ -382,6 +385,7 @@ function PersonAdd({ s, team }) {
     return api('POST', '/staff', {
       name: v.name,
       mobile: v.mobile,
+      ...(v.alt_mobile.trim() ? { alt_mobile: v.alt_mobile } : {}),
       access,
       ...(v.how === 'password' ? { password: v.password } : {}),
     });
@@ -415,6 +419,14 @@ function PersonAdd({ s, team }) {
           onInput={f.set('mobile')}
           error={f.errors.mobile}
           hint="They sign in with this number"
+        />
+        <PhoneField
+          label="Second number"
+          optional
+          value={f.values.alt_mobile}
+          onInput={f.set('alt_mobile')}
+          error={f.errors.alt_mobile}
+          hint="Another number to call them on. Foreign number? Start with +"
         />
         <AccessEditor
           s={s}
@@ -453,7 +465,7 @@ function PersonAdd({ s, team }) {
 }
 
 function PersonEdit({ s, team, u, reload }) {
-  const f = useForm({ name: u.name, access: fromAccess(u.access) });
+  const f = useForm({ name: u.name, alt_mobile: phoneForInput(u.alt_mobile), access: fromAccess(u.access) });
   const [invite, setInvite] = useState(null);
   const pw = useForm({ new_password: '' });
   const act = async (method, path, body, done) => {
@@ -465,6 +477,7 @@ function PersonEdit({ s, team, u, reload }) {
   const save = (v) => {
     const body = {};
     if (u.fully_editable && v.name !== u.name) body.name = v.name;
+    if (u.fully_editable && v.alt_mobile !== phoneForInput(u.alt_mobile)) body.alt_mobile = v.alt_mobile;
     body.access = toRows(v.access);
     return api('PATCH', `/staff/${u.id}`, body);
   };
@@ -476,6 +489,7 @@ function PersonEdit({ s, team, u, reload }) {
       </h1>
       <p class="lead">
         {formatMobile(u.mobile)}
+        {u.alt_mobile && ` · also ${formatMobile(u.alt_mobile)}`}
         {STATUS[u.status] && (
           <>
             {' '}
@@ -492,7 +506,7 @@ function PersonEdit({ s, team, u, reload }) {
           noValidate
           onSubmit={f.submit(save, async () => {
             await reload();
-            toast('Access saved. It applies at their next tap.');
+            toast('Saved. Access changes apply at their next tap.');
           })}
         >
           <FormError error={f.formError} />
@@ -503,6 +517,16 @@ function PersonEdit({ s, team, u, reload }) {
               onInput={f.set('name')}
               error={f.errors.name}
               maxLength={80}
+            />
+          )}
+          {u.fully_editable && (
+            <PhoneField
+              label="Second number"
+              optional
+              value={f.values.alt_mobile}
+              onInput={f.set('alt_mobile')}
+              error={f.errors.alt_mobile}
+              hint="Another number to call them on. Foreign number? Start with +"
             />
           )}
           <AccessEditor

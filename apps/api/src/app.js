@@ -24,6 +24,8 @@ import { staffRoutes } from './routes/staff.js';
 import { inviteRoutes } from './routes/invites.js';
 import { allPgRoutes } from './routes/allpgs.js';
 import { founderRoutes } from './routes/founder.js';
+import { createProblems } from './problems.js';
+import { clientErrorRoutes } from './routes/clientErrors.js';
 
 export const VERSION = '0.1.0';
 const DEFAULT_WEB_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
@@ -38,9 +40,15 @@ function withTimeout(promise, ms, label) {
 }
 
 /**
- * @param {{ pool: import('pg').Pool, config: ReturnType<import('./config.js').loadConfig>, logger: any, storage?: any }} deps
+ * @param {{ pool: import('pg').Pool, config: ReturnType<import('./config.js').loadConfig>, logger: any, storage?: any, problems?: any }} deps
  */
-export function createApp({ pool, config, logger, storage = createStorage(config) }) {
+export function createApp({
+  pool,
+  config,
+  logger,
+  storage = createStorage(config),
+  problems = createProblems({ pool, config, logger }),
+}) {
   const app = express();
   app.set('trust proxy', 1); // behind the host's proxy (Railway or Render): req.ip is the real visitor
   app.set('etag', false);
@@ -84,12 +92,14 @@ export function createApp({ pool, config, logger, storage = createStorage(config
       await withTimeout(pool.query('SELECT 1'), 2000, 'database check');
     } catch (err) {
       db = 'down';
+      problems.record({ message: 'The database can’t be reached', place: 'health check' });
       logger.warn('health check: database not reachable', { err: err.message });
     }
     res.status(db === 'ok' ? 200 : 503).json({ ok: db === 'ok', db, version: VERSION });
   });
 
   api.use(crossSiteGuard);
+  api.use('/client-errors', clientErrorRoutes({ problems }));
   api.use(loadUser(pool));
   api.use(pausedGuard);
   api.use('/properties/:propertyId', archivedGuard(pool));
@@ -156,11 +166,18 @@ export function createApp({ pool, config, logger, storage = createStorage(config
       status = err.status;
       body = { error: err.message, code: 'BAD_REQUEST' };
     }
-    if (status >= 500)
+    if (status >= 500) {
       logger.error('request failed', { id: req.id, method: req.method, path: req.path, err });
+      problems.record({
+        message: `${err?.name || 'Error'}: ${err?.message || err}`,
+        place: `${req.method} ${req.path}`,
+        stack: err?.stack || '',
+      });
+    }
     if (res.headersSent) return res.end();
     res.status(status).json({ ...body, request_id: req.id });
   });
 
+  app.locals.problems = problems;
   return app;
 }

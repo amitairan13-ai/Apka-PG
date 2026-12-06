@@ -2,7 +2,7 @@
 // so the three can never disagree.
 import { z } from 'zod';
 import { addDays, agreementEnd, isRealDate, todayIndia } from './dates.js';
-import { mobile, mobileOrEmpty, optionalText, paise, text } from './schemas.js';
+import { anyCountryMobile, mobileOrEmpty, optionalText, paise, text } from './schemas.js';
 
 export const ID_TYPES = ['aadhaar', 'pan', 'driving_licence', 'passport', 'voter_id', 'college_id'];
 export const MAX_CHARGE = 5_000_000; // ₹50,000 a month for food / laundry / parking
@@ -23,7 +23,7 @@ const whole = (label, min, max) =>
 /** Every field a tenant has; all optional here (create adds what's required). */
 export const tenantFields = {
   name: text('Name', 80),
-  mobile,
+  mobile: anyCountryMobile,
   occupation: optionalText('Occupation', 60),
   org: optionalText('College or company', 120),
   permanent_address: optionalText('Permanent address', 300),

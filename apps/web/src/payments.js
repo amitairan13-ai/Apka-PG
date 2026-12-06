@@ -1,6 +1,7 @@
 // Words and helpers for money screens: payment modes, the "same Save" key, WhatsApp receipt text.
 import { formatRupees } from './money.js';
-import { digits10, formatDate } from './tenants.js';
+import { formatDate } from './tenants.js';
+import { phoneDigits } from './phone.js';
 
 export const MODES = [
   ['cash', 'Cash'],
@@ -49,4 +50,4 @@ export function receiptMessage(r, url) {
 }
 
 export const whatsappUrl = (mobile, text) =>
-  `https://wa.me/91${digits10(mobile)}?text=${encodeURIComponent(text)}`;
+  `https://wa.me/${phoneDigits(mobile)}?text=${encodeURIComponent(text)}`;

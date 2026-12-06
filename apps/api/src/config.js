@@ -57,6 +57,17 @@ const schema = z
       .max(128)
       .optional(),
     FOUNDER_NAME: z.string().trim().min(1).max(80).default('Founder'),
+    // Optional: where problem alerts go (a Discord, Slack or Telegram webhook address). Kept secret.
+    ALERT_WEBHOOK_URL: z
+      .string()
+      .trim()
+      .transform((v) => v.replace(/^(['"])(.*)\1$/, '$2'))
+      .pipe(z.url({ protocol: /^https$/, error: 'ALERT_WEBHOOK_URL must be an https:// address' }))
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
+    // The app's own address, for links in alerts. Railway sets RAILWAY_PUBLIC_DOMAIN by itself.
+    PUBLIC_URL: z.url().optional(),
+    RAILWAY_PUBLIC_DOMAIN: z.string().optional(),
   })
   .superRefine((c, ctx) => {
     const r2 = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'];
@@ -115,6 +126,10 @@ export function loadConfig(env = process.env) {
     founder: c.FOUNDER_MOBILE
       ? Object.freeze({ mobile: c.FOUNDER_MOBILE, password: c.FOUNDER_PASSWORD, name: c.FOUNDER_NAME })
       : null,
+    alertWebhookUrl: c.ALERT_WEBHOOK_URL || null,
+    publicUrl:
+      c.PUBLIC_URL?.replace(/\/$/, '') ||
+      (c.RAILWAY_PUBLIC_DOMAIN ? `https://${c.RAILWAY_PUBLIC_DOMAIN}` : null),
     cookieSecure: c.COOKIE_SECURE ? c.COOKIE_SECURE === 'true' : c.NODE_ENV === 'production',
   });
 }

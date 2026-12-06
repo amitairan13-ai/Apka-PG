@@ -1,13 +1,14 @@
 // "Your account": who you are, change password, sign out here or everywhere.
 import { api } from '../api.js';
 import { useInstall } from '../install.js';
-import { ConfirmButton, FormError, PasswordField, Submit, useForm } from '../forms.jsx';
-import { signOut, useSession } from '../session.js';
+import { useState } from 'preact/hooks';
+import { ConfirmButton, FormError, PasswordField, PhoneField, Submit, useForm } from '../forms.jsx';
+import { formatPhone, phoneForInput } from '../phone.js';
+import { signedIn, signOut, useSession } from '../session.js';
+import { roleName } from '../team.js';
 import { toast } from '../toast.jsx';
 
-const ROLE = { owner: 'Owner', manager: 'Manager', caretaker: 'Caretaker' };
-
-export const formatMobile = (m) => (m ? `+91 ${m.slice(3, 8)} ${m.slice(8)}` : '');
+export const formatMobile = formatPhone;
 
 export function Account() {
   const s = useSession();
@@ -29,13 +30,15 @@ export function Account() {
         </div>
         <div>
           <dt>Role</dt>
-          <dd>{ROLE[u.role]}</dd>
+          <dd>{u.role === 'none' ? 'No PG yet' : roleName(u.role)}</dd>
         </div>
         <div>
           <dt>Business</dt>
           <dd>{s.profile.account.business_name}</dd>
         </div>
       </dl>
+
+      <AltMobile u={u} />
 
       <InstallApp />
 
@@ -121,6 +124,63 @@ function InstallApp() {
           Computer: in Chrome or Edge, click the install icon at the right of the address bar.
         </p>
       )}
+    </section>
+  );
+}
+
+/** A second number to be reached on. Signing in always uses the main number. */
+function AltMobile({ u }) {
+  const [open, setOpen] = useState(false);
+  const f = useForm({ alt_mobile: phoneForInput(u.alt_mobile) });
+  if (!open)
+    return (
+      <section aria-labelledby="alt-h">
+        <h2 id="alt-h">Second number</h2>
+        <p>{u.alt_mobile ? formatPhone(u.alt_mobile) : 'None added. Useful if your main phone is off.'}</p>
+        <button
+          type="button"
+          class="btn btn-outline btn-small"
+          onClick={() => {
+            f.setValues({ alt_mobile: phoneForInput(u.alt_mobile) });
+            setOpen(true);
+          }}
+        >
+          {u.alt_mobile ? 'Change second number' : 'Add a second number'}
+        </button>
+      </section>
+    );
+  return (
+    <section aria-labelledby="alt-h">
+      <h2 id="alt-h">Second number</h2>
+      <form
+        ref={f.formRef}
+        class="form"
+        noValidate
+        onSubmit={f.submit(
+          (v) => api('PATCH', '/auth/me', v),
+          (profile) => {
+            signedIn(profile);
+            setOpen(false);
+            toast(profile.user.alt_mobile ? 'Second number saved' : 'Second number removed');
+          },
+        )}
+      >
+        <FormError error={f.formError} />
+        <PhoneField
+          label="Second number"
+          optional
+          value={f.values.alt_mobile}
+          onInput={f.set('alt_mobile')}
+          error={f.errors.alt_mobile}
+          hint="For calling you only; you still sign in with your main number. Foreign number? Start with +"
+        />
+        <div class="row">
+          <Submit busy={f.busy}>Save</Submit>
+          <button type="button" class="btn btn-ghost" onClick={() => setOpen(false)}>
+            Cancel
+          </button>
+        </div>
+      </form>
     </section>
   );
 }

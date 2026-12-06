@@ -3,6 +3,7 @@
 import { useRef, useState } from 'preact/hooks';
 import { Icon } from './icons.jsx';
 import { AMENITIES } from './rooms.js';
+import { detectCountry, flag } from './phone.js';
 
 export function useForm(initial) {
   const [values, setValues] = useState(initial);
@@ -117,6 +118,48 @@ export function MobileField({ label = 'Mobile number', ...rest }) {
             {...a}
           />
         </div>
+      )}
+    </Field>
+  );
+}
+
+/**
+ * A mobile number from any country (tenants, their contacts, visitors, anyone's second number).
+ * Indian by default (no +91 needed); a number starting with + or 00 is foreign, and its country is
+ * shown as it is typed.
+ */
+export function PhoneField({ label = 'Mobile number', hint, ...rest }) {
+  const found = detectCountry(rest.value);
+  const foreign = found && found.country !== 'IN' && /^\s*(\+|00)/.test(rest.value || '');
+  const shownHint = hint || 'Foreign number? Start with + and the country code';
+  return (
+    <Field label={label} hint={shownHint} error={rest.error} optional={rest.optional}>
+      {(a) => (
+        <>
+          <div class="prefixed">
+            <span class="prefix" aria-hidden="true">
+              {foreign
+                ? flag(found.country) || `+${found.code}`
+                : /^\s*(\+|00)/.test(rest.value || '')
+                  ? '+'
+                  : '+91'}
+            </span>
+            <input
+              class="input"
+              type="tel"
+              inputMode="tel"
+              autoComplete={rest.autoComplete || 'off'}
+              maxLength={24}
+              placeholder="98765 43210"
+              value={rest.value}
+              onInput={rest.onInput}
+              {...a}
+            />
+          </div>
+          <p class="country-note" aria-live="polite">
+            {foreign ? `${flag(found.country)} ${found.name} number`.trim() : ''}
+          </p>
+        </>
       )}
     </Field>
   );

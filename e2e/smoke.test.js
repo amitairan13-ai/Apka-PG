@@ -630,7 +630,7 @@ test('tenants: add in steps (draft kept), photo, booking from the bed map, shift
   await page.getByRole('button', { name: /Step 4/ }).click();
   await page.getByRole('button', { name: 'Add tenant' }).click();
   await page.getByRole('heading', { name: '1. Person' }).waitFor();
-  await page.getByText('Enter a 10-digit Indian mobile number').waitFor();
+  await page.getByText('Enter their mobile number').waitFor();
   await page.getByLabel('Mobile number').fill('98450 12345');
   await page.getByLabel('Guardian’s mobile').fill('9845098450');
   await noSidewaysScroll(page, 'add tenant step 1');
@@ -1818,4 +1818,86 @@ test('team & All PGs & founder: copy settings, All PGs, invite on WhatsApp, join
 
   for (const p of [problems, f.problems]) assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), f.context.close()]);
+});
+
+test('phones & problems: foreign tenant number with its country, second number, problems page', async () => {
+  const { context, page, problems } = await open(PHONE);
+  const ownerMobile = await signUp(page, { name: 'Meera Owner', pg: 'Lotus PG' });
+
+  // A tenant's number from another country: the country shows while typing.
+  const pid = (await (await page.request.get(`${base}/api/auth/me`)).json()).properties[0].id;
+  const add = (p, data) => page.request.post(`${base}/api/properties/${pid}${p}`, { data });
+  const floor = await (await add('/floors', { name: 'Ground' })).json();
+  await add('/rooms', {
+    floor_id: floor.id,
+    room_nos: ['1'],
+    sharing: 2,
+    ac: false,
+    balcony: false,
+    attached_bath: false,
+    rent_per_bed: 600000,
+    elec_mode: 'none',
+  });
+  await page.goto(base + '/tenants/new');
+  await heading(page, 'Add tenant').waitFor();
+  const mobile = page.getByLabel('Mobile number');
+  await mobile.fill('98450 12345');
+  assert.equal(
+    await page.locator('.country-note').filter({ visible: true }).count(),
+    0,
+    'Indian: nothing extra',
+  );
+  await mobile.fill('+971 50 123 4567');
+  await page.getByText('United Arab Emirates number').waitFor();
+  await page.getByLabel('Guardian’s mobile').fill('+44 7400 123456');
+  await page.getByText('United Kingdom number').waitFor();
+  await noSidewaysScroll(page, 'foreign tenant number');
+  await noA11yProblems(page, 'foreign tenant number');
+  await shot(page, 'phone-foreign-number.png');
+
+  // Your own second number.
+  await page.goto(base + '/account');
+  await heading(page, 'Your account').waitFor();
+  await page.getByRole('button', { name: 'Add a second number' }).click();
+  await page.getByRole('textbox', { name: /Second number/ }).fill('+1 415 555 2671');
+  await page.getByText('United States, Canada or the Caribbean number').waitFor();
+  await noA11yProblems(page, 'second number');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Second number saved').waitFor();
+  await page.getByText('+1 415 555 2671').waitFor();
+  await page.getByRole('button', { name: 'Change second number' }).waitFor();
+
+  // A screen error in someone's browser reaches the founder's Problems page.
+  const other = await open(PHONE);
+  await other.page.goto(base + '/login');
+  await other.page.evaluate(() => {
+    setTimeout(() => {
+      throw new Error('Test problem from a phone');
+    });
+  });
+  const f = await open(LAPTOP);
+  await f.page.goto(base + '/founder');
+  await f.page.getByLabel('Mobile number').fill(FOUNDER_MOBILE);
+  await f.page.getByLabel('Password', { exact: true }).fill(PASSWORD + 'F');
+  await f.page.getByRole('button', { name: 'Sign in' }).click();
+  await heading(f.page, 'Customers').waitFor();
+  await f.page.getByRole('link', { name: /problems? to look at/ }).click();
+  await heading(f.page, 'Problems').waitFor();
+  await f.page.getByText('Error: Test problem from a phone').waitFor();
+  await f.page.getByText(/Alerts to your phone are off/).waitFor();
+  await noA11yProblems(f.page, 'founder problems');
+  await shot(f.page, 'laptop-founder-problems.png');
+  const card = f.page.locator('li', { hasText: 'Test problem from a phone' });
+  await card.getByRole('button', { name: 'Details for the developer' }).click();
+  await card.locator('pre').waitFor();
+  await card.getByRole('button', { name: 'Mark fixed' }).click();
+  await card.getByText('Fixed', { exact: true }).waitFor();
+  // The owner's second number shows on their account page in the founder panel.
+  await f.page.goto(base + '/founder');
+  await f.page.getByLabel('Search').fill(ownerMobile.slice(-6));
+  await f.page.getByRole('link', { name: /Lotus PG/ }).click();
+  await f.page.getByText(/also \+1 415 555 2671/).waitFor();
+
+  for (const p of [problems, f.problems]) assert.deepEqual(p, [], 'no console errors');
+  await Promise.all([context.close(), other.context.close(), f.context.close()]);
 });

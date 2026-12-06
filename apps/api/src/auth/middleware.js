@@ -37,6 +37,7 @@ export function userFromSession(s) {
     accountId: s.account_id,
     name: s.name,
     mobile: s.mobile,
+    altMobile: s.alt_mobile,
     isOwner: s.role === 'owner',
     // For the activity log: "owner", or this person's role in the PG they are working in.
     role: s.role === 'owner' ? 'owner' : 'member',

@@ -50,5 +50,5 @@ export function addDays(s, n) {
 }
 export const agreementEnd = (start, months) => addDays(addMonths(start, months), -1);
 
-/** "+919876543210" → "9876543210" for wa.me / tel: links. */
-export const digits10 = (m) => (m || '').replace(/^\+91/, '');
+/** "+919876543210" → "9876543210" for an Indian number in a form; foreign numbers in full. */
+export { phoneForInput as digits10 } from './phone.js';

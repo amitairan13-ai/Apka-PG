@@ -70,7 +70,7 @@ const daysLeft = (at) => Math.max(0, Math.ceil((new Date(at).getTime() - Date.no
 // Counts only. Tenants, payments and photos stay out of this query on purpose.
 const ACCOUNT_ROWS = `
   SELECT a.id, a.business_name, a.created_at, a.plan, a.trial_ends_at, a.plan_changed_at,
-         o.name AS owner_name, o.mobile AS owner_mobile,
+         o.name AS owner_name, o.mobile AS owner_mobile, o.alt_mobile AS owner_alt_mobile,
          (SELECT p.city FROM properties p WHERE p.account_id = a.id ORDER BY p.created_at LIMIT 1) AS city,
          (SELECT count(*)::int FROM properties p WHERE p.account_id = a.id AND p.archived_at IS NULL) AS pgs,
          (SELECT count(*)::int FROM beds b JOIN rooms r ON r.id = b.room_id JOIN properties p ON p.id = b.property_id
@@ -254,6 +254,30 @@ export function founderRoutes({ pool, config }) {
     });
     const { rows } = await pool.query(`${ACCOUNT_ROWS} WHERE a.id = $1`, [id]);
     res.json(shape(rows[0]));
+  });
+
+  // Problems: unexpected errors, newest first. Open ones before ones marked fixed.
+  r.get('/problems', signedIn, async (_req, res) => {
+    const { rows } = await pool.query(
+      `SELECT id, source, message, place, stack, count, first_at, last_at, fixed_at
+         FROM app_errors ORDER BY (fixed_at IS NULL) DESC, last_at DESC LIMIT 200`,
+    );
+    res.json({
+      open: rows.filter((p) => !p.fixed_at).length,
+      alerts_on: Boolean(config.alertWebhookUrl),
+      problems: rows,
+    });
+  });
+
+  // Marked fixed: hidden from the open list; if it happens again it opens again and alerts at once.
+  r.post('/problems/:id/fixed', signedIn, async (req, res) => {
+    const id = parseId(req.params.id, 'Problem');
+    const { rows } = await pool.query(
+      'UPDATE app_errors SET fixed_at = coalesce(fixed_at, now()) WHERE id = $1 RETURNING id, fixed_at',
+      [id],
+    );
+    if (!rows[0]) throw notFound('Problem');
+    res.json(rows[0]);
   });
 
   return r;

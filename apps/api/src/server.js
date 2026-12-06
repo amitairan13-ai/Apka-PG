@@ -11,15 +11,24 @@ import { cleanup } from './auth/limits.js';
 
 const logger = createLogger({ silent: process.env.NODE_ENV === 'test' && !process.env.LOG_IN_TESTS });
 
-// An unknown crash leaves the process in an unknown state: log it and exit, Render restarts us.
-process.on('uncaughtException', (err) => {
-  logger.error('uncaught exception — exiting', { err });
+// An unknown crash leaves the process in an unknown state: log it, keep it as a problem (and alert,
+// waiting at most 3 seconds for that), then exit; the host restarts us.
+let problems = null;
+async function crash(what, err) {
+  logger.error(`${what} — exiting`, { err });
+  if (problems)
+    await Promise.race([
+      problems.record({
+        message: `${what}: ${err?.message || err}`,
+        place: 'server',
+        stack: err?.stack || '',
+      }),
+      new Promise((r) => setTimeout(r, 3000)),
+    ]).catch(() => {});
   process.exit(1);
-});
-process.on('unhandledRejection', (err) => {
-  logger.error('unhandled promise rejection — exiting', { err });
-  process.exit(1);
-});
+}
+process.on('uncaughtException', (err) => crash('uncaught exception', err));
+process.on('unhandledRejection', (err) => crash('unhandled promise rejection', err));
 
 async function main() {
   if (existsSync('.env') && process.env.NODE_ENV !== 'production') process.loadEnvFile('.env');
@@ -39,6 +48,7 @@ async function main() {
   await ensureFounder(pool, config.founder, logger);
 
   const app = createApp({ pool, config, logger });
+  problems = app.locals.problems;
   const server = app.listen(config.port, () =>
     logger.info('Apka PG started', { port: config.port, env: config.env }),
   );

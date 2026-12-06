@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { api } from '../api.js';
 import {
   FormError,
-  MobileField,
+  PhoneField,
   RupeeField,
   Segmented,
   SelectField,
@@ -32,6 +32,7 @@ import {
 import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
 import { formatMobile } from './account.jsx';
+import { phoneDigits } from '../phone.js';
 import { ChangeRent, monthName } from './billing.jsx';
 import { DepositOnCancel, TenantAccount } from './money.jsx';
 import { NoticeActions } from './moveout.jsx';
@@ -307,7 +308,7 @@ function PersonFields({ f }) {
         maxLength={80}
         autoComplete="off"
       />
-      <MobileField value={v.mobile} onInput={f.set('mobile')} error={f.errors.mobile} autoComplete="off" />
+      <PhoneField value={v.mobile} onInput={f.set('mobile')} error={f.errors.mobile} />
       <TextField
         label="Occupation"
         optional
@@ -341,7 +342,7 @@ function PersonFields({ f }) {
         error={f.errors.guardian_name}
         maxLength={80}
       />
-      <MobileField
+      <PhoneField
         label="Guardian’s mobile"
         optional
         value={v.guardian_mobile}
@@ -357,7 +358,7 @@ function PersonFields({ f }) {
         error={f.errors.emergency_name}
         maxLength={80}
       />
-      <MobileField
+      <PhoneField
         label="Emergency contact mobile"
         optional
         value={v.emergency_mobile}
@@ -755,7 +756,7 @@ function TenantAddForm({ s, pg, canRent, setup }) {
   const send = async (vals) => {
     const { errors, body } = readForm(vals, { canRent, mode: 'add' });
     if (!vals.name.trim()) errors.name = 'Name is required';
-    if (!vals.mobile.trim()) errors.mobile = 'Enter a 10-digit Indian mobile number';
+    if (!vals.mobile.trim()) errors.mobile = 'Enter their mobile number';
     if (!vals.bed_id) errors.bed_id = 'Choose a bed';
     const r = Object.keys(errors).length ? invalid(errors) : await api('POST', tenantsPath(pg.id), body);
     if (!r.ok) {
@@ -917,12 +918,12 @@ function TenantView({ pg, t, reload }) {
       </p>
       {t.state === 'cancelled' && <p class="notice-bad">Cancelled: {t.cancel_reason}</p>}
       <div class="row">
-        <a class="btn btn-outline btn-small" href={`tel:+91${digits10(t.mobile)}`}>
+        <a class="btn btn-outline btn-small" href={`tel:${t.mobile}`}>
           Call {formatMobile(t.mobile)}
         </a>
         <a
           class="btn btn-outline btn-small"
-          href={`https://wa.me/91${digits10(t.mobile)}`}
+          href={`https://wa.me/${phoneDigits(t.mobile)}`}
           target="_blank"
           rel="noopener noreferrer"
         >

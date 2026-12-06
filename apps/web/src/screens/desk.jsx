@@ -2,7 +2,7 @@
 // Expenses, Reports and the Activity log.
 import { useState } from 'preact/hooks';
 import { api } from '../api.js';
-import { FormError, RupeeField, SelectField, Submit, TextField, useForm } from '../forms.jsx';
+import { FormError, PhoneField, RupeeField, SelectField, Submit, TextField, useForm } from '../forms.jsx';
 import { Icon } from '../icons.jsx';
 import { formatRupees, parseRupees } from '../money.js';
 import { MODES, newKey, whatsappUrl } from '../payments.js';
@@ -558,15 +558,12 @@ function VisitorForm({ pg, x, onDone, onCancel }) {
         error={f.errors.name}
         maxLength={80}
       />
-      <TextField
+      <PhoneField
         label="Mobile"
         optional
-        type="tel"
-        inputMode="tel"
         value={v.mobile}
         onInput={f.set('mobile')}
         error={f.errors.mobile}
-        maxLength={20}
       />
       <SelectField
         label="Visiting"

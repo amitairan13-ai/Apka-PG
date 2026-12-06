@@ -54,14 +54,20 @@ export function testConfig(databaseUrl, extra = {}) {
 }
 
 /** A migrated database + pool + app listening on a random port. */
-export async function startTestApp(extra = {}) {
+/** `deps` can replace parts of the app (e.g. `problems` with a fake alert sender). */
+export async function startTestApp(extra = {}, deps = {}) {
   const db = await createTestDatabase();
   const config = testConfig(db.url, extra);
   const logs = [];
   const logger = createLogger({ write: (line) => logs.push(line) });
   const pool = createPool(config, logger);
   await migrate(pool);
-  const app = createApp({ pool, config, logger });
+  const app = createApp({
+    pool,
+    config,
+    logger,
+    ...(deps.problems ? { problems: deps.problems({ pool, config, logger }) } : {}),
+  });
   const server = await new Promise((resolve) => {
     const s = app.listen(0, '127.0.0.1', () => resolve(s));
   });
