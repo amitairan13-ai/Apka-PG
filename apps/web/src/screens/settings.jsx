@@ -126,6 +126,29 @@ export function SettingsHome() {
         </section>
       )}
 
+      {can(s, 'property.edit') && (
+        <section aria-labelledby="svc-h">
+          <div class="section-head">
+            <h2 id="svc-h">Services</h2>
+          </div>
+          <ul class="menu-list">
+            <li>
+              <Link href="/settings/services">
+                <Icon name="bill" />
+                <span class="two-line">
+                  <b>Food, laundry, electricity, parking, Wi-Fi…</b>
+                  <small class="mut">
+                    {currentProperty(s)?.name}: set once, every tenant follows. Switch PG at the top for
+                    another.
+                  </small>
+                </span>
+                <Icon name="chevron" size={18} class="chev" />
+              </Link>
+            </li>
+          </ul>
+        </section>
+      )}
+
       {can(s, 'team.manage') && (
         <section aria-labelledby="team-h">
           <div class="section-head">

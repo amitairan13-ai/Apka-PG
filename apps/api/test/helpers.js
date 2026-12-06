@@ -180,3 +180,20 @@ export async function waitForServer(base, output, ms = 20_000) {
   }
   return null;
 }
+
+/**
+ * Gives one tenant a monthly amount for a service the way the app does it now: the PG offers the
+ * service (included in rent, if it was not offered) and the tenant gets their own amount.
+ */
+export async function giveService(a, base, tenantId, key, amount) {
+  const list = (await a.get(`${base}/services`)).body.services;
+  let s = list.find((x) => x.key === key);
+  if (s.mode === 'off') {
+    const r = await a.patch(`${base}/services/${s.id}`, { mode: 'included', version: s.version });
+    if (r.status !== 200) throw new Error('service on failed: ' + JSON.stringify(r.body));
+    s = r.body;
+  }
+  const r = await a.put(`${base}/tenants/${tenantId}/services/${s.id}`, { mode: 'amount', amount });
+  if (r.status !== 200) throw new Error('exception failed: ' + JSON.stringify(r.body));
+  return r.body;
+}

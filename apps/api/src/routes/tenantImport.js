@@ -2,6 +2,7 @@
 // file and sends its cells as text; every rule is checked here, with the same rules as "add tenant".
 // All-or-nothing: one bad row → nothing is saved, and every problem is listed by row number.
 import express from 'express';
+import { loadServices, MAX_SERVICE, monthlyAmount } from '../services.js';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { parseDateText, todayIndia } from '../dates.js';
@@ -51,6 +52,9 @@ const COLUMNS = {
   parking_charge: ['parking', 'parkingcharge'],
   monthly_discount: ['discount', 'monthlydiscount'],
 };
+/** Import columns that set a PG service for this tenant (different from the PG: an exception). */
+const SERVICE_COLUMNS = ['food_charge', 'laundry_charge', 'parking_charge'];
+const COLUMN_OF = { food: 'food_charge', laundry: 'laundry_charge', parking: 'parking_charge' };
 const REQUIRED = ['name', 'mobile', 'room', 'bed', 'move_in'];
 const LABEL = {
   name: 'Name',
@@ -220,6 +224,8 @@ async function check(db, p, headers, rows) {
     [p.id],
   );
   const mobilesTaken = new Set(current.map((t) => t.mobile));
+  const services = await loadServices(db, p.id);
+  const byColumn = new Map(services.filter((x) => COLUMN_OF[x.key]).map((x) => [COLUMN_OF[x.key], x]));
   const seenBeds = new Map();
   const seenMobiles = new Map();
   const ready = [];
@@ -232,6 +238,13 @@ async function check(db, p, headers, rows) {
     const get = (k) => (colOf[k] === undefined ? undefined : cells[colOf[k]]);
     const { input, room, bed: bedText } = readRow(get, rowErrors);
     const failed = new Set(rowErrors.map((e) => e.column));
+    // Food / laundry / parking columns: the PG price, or this tenant's exception (below).
+    const own = {};
+    for (const k of SERVICE_COLUMNS)
+      if (k in input) {
+        if (!failed.has(k)) own[k] = input[k];
+        delete input[k];
+      }
     const parsed = schema.safeParse(
       Object.fromEntries(Object.entries(input).filter(([k]) => !failed.has(k))),
     );
@@ -283,6 +296,26 @@ async function check(db, p, headers, rows) {
           });
         seenMobiles.set(row.mobile, seenMobiles.get(row.mobile) ?? rowNo);
       }
+      // An amount for a service differs from the PG's: an exception. Not offered: refused.
+      const exceptions = [];
+      for (const [k, amount] of Object.entries(own)) {
+        const svc = byColumn.get(k);
+        if (!svc) continue;
+        if (amount > MAX_SERVICE) {
+          rowErrors.push({ column: k, message: `${svc.name}: at most ₹50,000 a month` });
+          continue;
+        }
+        if (svc.mode === 'off') {
+          if (amount > 0)
+            rowErrors.push({
+              column: k,
+              message: `${svc.name} is not offered in this PG. Turn it on in Settings → Services, or leave this empty.`,
+            });
+          continue;
+        }
+        if (amount !== monthlyAmount(svc, null))
+          exceptions.push({ service: svc, mode: amount ? 'amount' : 'none', amount });
+      }
       if (!rowErrors.length) {
         const rent = value.rent ?? bed.rent_per_bed;
         ready.push({
@@ -290,6 +323,7 @@ async function check(db, p, headers, rows) {
           row,
           bed,
           rent,
+          exceptions,
           preview: {
             row: rowNo,
             name: row.name,
@@ -334,7 +368,15 @@ export function tenantImportRoutes({ pool }) {
           throw new AppError(400, 'IMPORT_ERRORS', 'Nothing was imported. Fix these rows and try again.', {
             rows: errors,
           });
-        for (const x of ready) await insertTenant(c, req, p, x.row, { bed: x.bed, rent: x.rent });
+        for (const x of ready) {
+          const t = await insertTenant(c, req, p, x.row, { bed: x.bed, rent: x.rent });
+          for (const e of x.exceptions)
+            await c.query(
+              `INSERT INTO tenant_service_exceptions (account_id, property_id, tenant_id, service_id, mode, amount, reason, created_by)
+               VALUES ($1, $2, $3, $4, $5, $6, 'From the import file', $7)`,
+              [p.account_id, p.id, t.id, e.service.id, e.mode, e.amount, req.user.id],
+            );
+        }
         await audit(c, req, 'tenant.import', { propertyId: p.id, detail: { count: ready.length } });
         return ready.length;
       });

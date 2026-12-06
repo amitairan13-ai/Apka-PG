@@ -111,6 +111,9 @@ async function signUp(page, { name = 'Ravi Kumar', pg = 'Shanti PG' } = {}) {
   await page.getByLabel('Your PG’s name').fill(pg);
   await page.getByLabel('City').fill('Pune');
   await page.getByRole('button', { name: 'Create account' }).click();
+  // Next comes "What does your PG offer?"; the defaults are fine here.
+  await heading(page, 'What does your PG offer?').waitFor();
+  await page.getByRole('button', { name: 'Skip, use defaults' }).click();
   await heading(page, pg).waitFor();
   return mobile;
 }
@@ -1034,7 +1037,11 @@ test('billing: meter readings, preview, make bills, bill page, WhatsApp link, la
   });
   const add = (name, mobile, bed, extra = {}) =>
     api('post', '/tenants', { name, mobile, move_in: `${prev}-01`, bed_id: bed, ...extra });
-  const priya = await add('Priya Nair', '9845011111', meter.rooms[0].beds[0].id, { food_charge: 300000 });
+  const priya = await add('Priya Nair', '9845011111', meter.rooms[0].beds[0].id);
+  // Food is included in rent for this PG; Priya pays ₹3,000 for it (her own amount).
+  const food = (await api('get', '/services')).services.find((x) => x.key === 'food');
+  await api('patch', `/services/${food.id}`, { mode: 'included', version: food.version });
+  await api('put', `/tenants/${priya.id}/services/${food.id}`, { mode: 'amount', amount: 300000 });
   await add('Anjali Rao', '9845033333', meter.rooms[0].beds[1].id);
   await add('Sneha Iyer', '9845044444', fixed.rooms[0].beds[0].id, { monthly_discount: 50000 });
   // Last month's bills are already made (and now overdue).
@@ -1073,7 +1080,8 @@ test('billing: meter readings, preview, make bills, bill page, WhatsApp link, la
   await page.getByText(/3 bills made for/).waitFor();
   await page.getByRole('heading', { name: /Bills of/ }).waitFor();
   await page.getByText('Room 101').first().waitFor();
-  assert.equal((await page.getByText('Billed', { exact: true }).count()) >= 1, true, 'reading locked');
+  // The meter reading is now locked ("Billed"); wait for it rather than counting at once.
+  await page.getByText('Billed', { exact: true }).first().waitFor();
   await noSidewaysScroll(page, 'billing month');
   await noA11yProblems(page, 'billing month');
   await shot(page, 'phone-billing.png');
@@ -1875,6 +1883,98 @@ test('team & All PGs & founder: copy settings, All PGs, invite on WhatsApp, join
 
   for (const p of [problems, f.problems]) assert.deepEqual(p, [], 'no console errors');
   await Promise.all([context.close(), f.context.close()]);
+});
+
+test('services: set once at sign-up, every tenant follows, one exception, on the bill', async () => {
+  const { context, page, problems } = await open(PHONE);
+  await page.goto(base + '/signup');
+  await heading(page, 'Create your account').waitFor();
+  await page.getByLabel('Your name').fill('Kiran Owner');
+  await page.getByLabel('Mobile number').fill(newMobile());
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByLabel('Your PG’s name').fill('Tulsi PG');
+  await page.getByRole('button', { name: 'Create account' }).click();
+
+  // "What does your PG offer?": food charged ₹3,000, Wi-Fi included, the rest as they are.
+  await heading(page, 'What does your PG offer?').waitFor();
+  await noSidewaysScroll(page, 'welcome services');
+  await noA11yProblems(page, 'welcome services');
+  await page.getByRole('group', { name: 'How Food works' }).getByText('Charged monthly').click();
+  await page.getByLabel('Food a month').fill('3000');
+  await page.getByRole('group', { name: 'How Wi-Fi works' }).getByText('Included in rent').click();
+  await shot(page, 'phone-welcome-services.png');
+  await page.getByRole('button', { name: 'Save and continue' }).click();
+  await heading(page, 'Tulsi PG').waitFor();
+
+  // A room that follows the PG's electricity, and a tenant with nothing typed for services.
+  const me = await (await page.request.get(base + '/api/auth/me')).json();
+  const pid = me.properties[0].id;
+  const api = async (method, p, data) => {
+    const r = await page.request[method](`${base}/api/properties/${pid}${p}`, { data });
+    assert.ok(r.ok(), `${p}: ${r.status()} ${await r.text()}`);
+    return r.json();
+  };
+  const month = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7); // India
+  await api('patch', '', { first_bill_month: month });
+  const floor = await api('post', '/floors', { name: 'Ground' });
+  await page.goto(base + '/settings/rooms/new');
+  await page.getByText('Same as the PG').waitFor();
+  assert.ok(await page.getByRole('radio', { name: /Same as the PG/ }).isChecked(), 'new rooms follow the PG');
+  const room = await api('post', '/rooms', {
+    floor_id: floor.id,
+    room_nos: ['11'],
+    sharing: 2,
+    ac: false,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 700000,
+  });
+  const add = (name, bed) =>
+    api('post', '/tenants', { name, mobile: newMobile(), move_in: `${month}-01`, bed_id: bed });
+  const ravi = await add('Ravi Das', room.rooms[0].beds[0].id);
+  const sita = await add('Sita Rao', room.rooms[0].beds[1].id);
+
+  // Sita eats lunch only: her own amount, from her page.
+  await page.goto(`${base}/tenants/${sita.id}`);
+  await heading(page, 'Sita Rao').waitFor();
+  const services = page.getByRole('region', { name: 'Services' });
+  await services.getByText('₹3,000 a month').waitFor();
+  await page.getByRole('button', { name: 'Make an exception for Food' }).click();
+  await page.getByRole('group', { name: 'Food for Sita Rao' }).getByText('A different amount').click();
+  await page.getByLabel('Amount a month').fill('2500');
+  await page.getByLabel(/Reason/).fill('Lunch only');
+  await noA11yProblems(page, 'tenant service exception');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByText('Food saved for Sita Rao').waitFor();
+  await services.getByText('Own amount').waitFor();
+  await services.getByText(/₹2,500 a month · Lunch only/).waitFor();
+  await shot(page, 'phone-tenant-services.png');
+
+  // Settings → Services shows who has their own amount.
+  await page.goto(base + '/settings/services');
+  await heading(page, 'Services').waitFor();
+  await page.getByText('1 tenant has their own amount; they keep it.').waitFor();
+  await noA11yProblems(page, 'settings services');
+  await shot(page, 'phone-settings-services.png');
+
+  // The bills: Ravi follows the PG, Sita pays her own amount; Wi-Fi is included, so no line.
+  await api('post', `/billing/${month}/generate`, {});
+  const bills = (await api('get', `/billing/${month}`)).bills;
+  const lines = async (t) => {
+    const b = bills.find((x) => x.tenant_id === t.id);
+    return (await api('get', `/invoices/${b.id}`)).lines.map((l) => [l.kind, l.amount]);
+  };
+  assert.deepEqual(await lines(ravi), [
+    ['rent', 700000],
+    ['food', 300000],
+  ]);
+  assert.deepEqual(await lines(sita), [
+    ['rent', 700000],
+    ['food', 250000],
+  ]);
+
+  assert.deepEqual(problems, [], 'no console errors');
+  await context.close();
 });
 
 test('phones & problems: foreign tenant number with its country, second number, problems page', async () => {

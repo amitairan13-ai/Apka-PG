@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, Logo } from './icons.jsx';
 import { Link, navigate, useRoute } from './router.jsx';
+import { ServicesSetup } from './screens/services.jsx';
 import { findSection, GROUPS, MORE, SECTIONS } from './sections.js';
 import {
   activePgs,
@@ -485,7 +486,9 @@ function SignedInApp({ path, s, health, recheck }) {
     path !== '/' &&
     path !== '/account' &&
     path !== MORE.path &&
-    (!path.startsWith('/settings') || path.startsWith('/settings/rooms'));
+    (!path.startsWith('/settings') ||
+      path.startsWith('/settings/rooms') ||
+      path.startsWith('/settings/services'));
   if (s.allMode && onePgOnly) screen = <WhichPg s={s} title={title} />;
   else if (path === '/') screen = <Home health={health} onRetry={recheck} s={s} />;
   else if (path === '/account') screen = <Account />;
@@ -523,6 +526,8 @@ function SignedInApp({ path, s, health, recheck }) {
   else if (path === '/activity') screen = <Activity />;
   else if (stl) screen = <SettlementPage id={stl[1]} />;
   else if (path === '/settings/rooms') screen = <RoomsSetup />;
+  else if (path === '/settings/services') screen = <ServicesSetup />;
+  else if (path === '/welcome') screen = <ServicesSetup welcome />;
   else if (path === '/settings/rooms/new') screen = <RoomAdd />;
   else if (m && m[1] === 'rooms') screen = <RoomEdit id={m[2]} />;
   else if (section === MORE) screen = <MorePage health={health} items={moreItems} />;

@@ -36,6 +36,7 @@ import { phoneDigits } from '../phone.js';
 import { ChangeRent, monthName } from './billing.jsx';
 import { DepositOnCancel, TenantAccount } from './money.jsx';
 import { NoticeActions } from './moveout.jsx';
+import { TenantServices } from './services.jsx';
 import { BackLink, LoadError, Loading, NotFoundInline } from './settings.jsx';
 
 function useTenantPg() {
@@ -182,9 +183,6 @@ const STEP_OF = {
   rent: 2,
   monthly_discount: 2,
   deposit_agreed: 2,
-  food_charge: 2,
-  laundry_charge: 2,
-  parking_charge: 2,
   agreement_type: 2,
   agreement_start: 2,
   agreement_end: 2,
@@ -196,14 +194,7 @@ const STEP_OF = {
   kyc_status: 3,
   police_status: 3,
 };
-const MONEY = [
-  'rent',
-  'monthly_discount',
-  'deposit_agreed',
-  'food_charge',
-  'laundry_charge',
-  'parking_charge',
-];
+const MONEY = ['rent', 'monthly_discount', 'deposit_agreed'];
 const TEXTS = [
   'name',
   'mobile',
@@ -224,9 +215,6 @@ function emptyValues(pg) {
     rent: '',
     monthly_discount: '',
     deposit_agreed: '',
-    food_charge: '',
-    laundry_charge: '',
-    parking_charge: '',
     agreement_type: 'monthly',
     agreement_start: '',
     agreement_end: '',
@@ -460,30 +448,10 @@ function MoneyFields({ f, canRent, pg }) {
         error={f.errors.deposit_agreed}
         hint="Collecting the deposit comes with Payments."
       />
-      <div class="grid3">
-        <RupeeField
-          label="Food"
-          optional
-          value={v.food_charge}
-          onInput={f.set('food_charge')}
-          error={f.errors.food_charge}
-        />
-        <RupeeField
-          label="Laundry"
-          optional
-          value={v.laundry_charge}
-          onInput={f.set('laundry_charge')}
-          error={f.errors.laundry_charge}
-        />
-        <RupeeField
-          label="Parking"
-          optional
-          value={v.parking_charge}
-          onInput={f.set('parking_charge')}
-          error={f.errors.parking_charge}
-        />
-      </div>
-      <p class="hint">Food, laundry and parking: per month, empty if not taken.</p>
+      <p class="hint">
+        Food, laundry, parking and other services follow the PG (Settings → Services). For a tenant who
+        differs, make an exception on their page after saving.
+      </p>
       <Segmented
         legend="Agreement"
         name="agreement_type"
@@ -902,11 +870,6 @@ function Facts({ items }) {
 function TenantView({ pg, t, reload }) {
   const { canRent } = useTenantPg();
   const active = t.status === 'active';
-  const charges = [
-    t.food_charge && `Food ${formatRupees(t.food_charge)}`,
-    t.laundry_charge && `Laundry ${formatRupees(t.laundry_charge)}`,
-    t.parking_charge && `Parking ${formatRupees(t.parking_charge)}`,
-  ].filter(Boolean);
   return (
     <>
       <BackLink href="/tenants" />
@@ -950,7 +913,6 @@ function TenantView({ pg, t, reload }) {
             'Notice period',
             `${t.notice_days} days${t.lock_in_months ? ` · lock-in ${t.lock_in_months} months` : ''}`,
           ],
-          charges.length > 0 && ['Extras', charges.join(' · ')],
         ]}
       />
       {active && (
@@ -964,6 +926,8 @@ function TenantView({ pg, t, reload }) {
           {canRent && <ChangeRent pg={pg} t={t} onDone={reload} />}
         </div>
       )}
+
+      <TenantServices pg={pg} t={t} canEdit={canRent} onChange={reload} />
 
       <NoticeActions pg={pg} t={t} reload={reload} />
 

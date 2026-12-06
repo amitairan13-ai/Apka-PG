@@ -63,7 +63,8 @@ export function SignUp() {
           (v) => api('POST', '/auth/signup', v),
           (data) => {
             signedIn(data);
-            navigate('/', { replace: true });
+            // Next: "What does your PG offer?" (can be skipped).
+            navigate('/welcome', { replace: true });
           },
         )}
       >

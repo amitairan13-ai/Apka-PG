@@ -2441,3 +2441,18 @@ textarea.input {
 .table-scroll {
   overflow-x: auto;
 }
+
+/* Services (Settings → Services, tenant page) */
+.tag-own {
+  border-style: dashed;
+  font-weight: 600;
+}
+fieldset.card.service {
+  margin: 0 0 12px;
+}
+fieldset.card.service > legend {
+  padding: 0 6px;
+}
+fieldset.card.service.has-error {
+  border-color: var(--red);
+}
