@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import compression from 'compression';
 import express from 'express';
 import helmet from 'helmet';
 import { AppError } from './http/errors.js';
@@ -54,6 +55,9 @@ export function createApp({ pool, config, logger, storage = createStorage(config
     });
     next();
   });
+
+  // Squeeze text answers (JSON, HTML, JS, CSS) before they travel: often 8–10× smaller on 4G.
+  app.use(compression({ threshold: 1024 }));
 
   app.use(
     helmet({
@@ -108,6 +112,11 @@ export function createApp({ pool, config, logger, storage = createStorage(config
     app.use('/assets', express.static(path.join(webDist, 'assets'), { immutable: true, maxAge: '365d' }));
     // A missing file under /assets is a plain 404 (never the app page, never an error).
     app.use('/assets', (_req, _res, next) => next(new AppError(404, 'NOT_FOUND', 'File not found')));
+    // The service worker must always be checked for a newer version, never cached for an hour.
+    app.get('/sw.js', (_req, res) => {
+      res.set('Cache-Control', 'no-cache');
+      res.sendFile(path.join(webDist, 'sw.js'));
+    });
     app.use(express.static(webDist, { index: false, maxAge: '1h' }));
     app.get('/{*path}', (req, res, next) => {
       if (!req.accepts('html')) return next();

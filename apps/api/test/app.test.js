@@ -8,7 +8,7 @@ import { createApp } from '../src/app.js';
 import { createLogger } from '../src/logger.js';
 import { createPool } from '../src/db/pool.js';
 import { validate } from '../src/http/validate.js';
-import { startTestApp, testConfig } from './helpers.js';
+import { signUpOwner, startTestApp, testConfig } from './helpers.js';
 
 let s;
 before(async () => {
@@ -128,6 +128,7 @@ test('serves the built web app with SPA fallback and long-cache assets', async (
   await mkdir(path.join(dist, 'assets'));
   await writeFile(path.join(dist, 'index.html'), '<!doctype html><title>Apka PG</title>');
   await writeFile(path.join(dist, 'assets', 'app-abc.js'), 'console.log(1)');
+  await writeFile(path.join(dist, 'sw.js'), 'self.addEventListener("fetch", () => {});');
   const config = testConfig(s.db.url, { WEB_DIST: dist });
   const logger = createLogger({ silent: true });
   const app = createApp({ pool: s.pool, config, logger });
@@ -143,6 +144,10 @@ test('serves the built web app with SPA fallback and long-cache assets', async (
     const asset = await fetch(base + '/assets/app-abc.js');
     assert.match(asset.headers.get('cache-control'), /immutable/);
     assert.equal((await fetch(base + '/assets/missing.js')).status, 404);
+    // The service worker is always re-checked, so a new version reaches phones on their next visit.
+    const sw = await fetch(base + '/sw.js');
+    assert.equal(sw.status, 200);
+    assert.equal(sw.headers.get('cache-control'), 'no-cache');
     assert.equal((await fetch(base + '/api/nope', { headers: { Accept: 'text/html' } })).status, 404);
   } finally {
     await new Promise((r) => server.close(r));
@@ -159,4 +164,25 @@ test('logs hide secrets', () => {
   const circ = {};
   circ.self = circ;
   log.info('circular', circ); // must not throw
+});
+
+test('answers are compressed when the phone accepts it; small ones are left alone', async () => {
+  const o = await signUpOwner(s.base);
+  // Enough rooms for a big answer.
+  const base = `/properties/${o.propertyId}`;
+  const floor = (await o.a.post(`${base}/floors`, { name: 'F1' })).body.id;
+  await o.a.post(`${base}/rooms`, {
+    floor_id: floor,
+    room_nos: Array.from({ length: 30 }, (_, i) => String(100 + i)),
+    sharing: 3,
+    ac: false,
+    balcony: false,
+    attached_bath: true,
+    rent_per_bed: 800000,
+    elec_mode: 'none',
+  });
+  const big = await o.a.get(`${base}/rooms`, { 'Accept-Encoding': 'gzip' });
+  assert.equal(big.headers.get('content-encoding'), 'gzip');
+  const health = await fetch(`${s.base}/api/health`, { headers: { 'Accept-Encoding': 'gzip' } });
+  assert.equal(health.headers.get('content-encoding'), null, 'tiny answers are not worth squeezing');
 });
