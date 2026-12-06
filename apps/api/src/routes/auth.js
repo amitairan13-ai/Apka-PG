@@ -59,7 +59,15 @@ export const sameAsMain = () => {
 };
 
 export async function profile(db, user) {
-  const properties = await listProperties(db, user);
+  const [properties, notices] = await Promise.all([
+    listProperties(db, user),
+    // Announcements from Apka PG that are showing now.
+    db.query(
+      `SELECT id, title, body, level, ends_at FROM founder_notices
+        WHERE ended_at IS NULL AND starts_at <= now() AND ends_at > now()
+        ORDER BY level = 'important' DESC, starts_at DESC LIMIT 5`,
+    ),
+  ]);
   const pgs = properties.map((p) => {
     const a = accessFor(user, p.id);
     return {
@@ -86,7 +94,10 @@ export async function profile(db, user) {
         user.plan === 'trial'
           ? Math.max(0, Math.ceil((new Date(user.trialEndsAt).getTime() - Date.now()) / DAY))
           : null,
+      // Only the owner needs to know when the subscription runs out.
+      paid_until: user.isOwner && user.plan === 'paying' ? (user.paidUntil ?? null) : null,
     },
+    announcements: notices.rows,
     properties: pgs,
     // Not tied to one PG: owner-only actions, and Team & access for whoever may manage some team.
     permissions: [

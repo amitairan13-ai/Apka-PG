@@ -1,6 +1,6 @@
 // App frame. Signed out → sign in / sign up. Signed in → header with PG switcher and account,
 // side menu (laptop) or bottom bar (phone), and the screens.
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, Logo } from './icons.jsx';
 import { Link, navigate, useRoute } from './router.jsx';
 import { findSection, GROUPS, MORE, SECTIONS } from './sections.js';
@@ -33,6 +33,7 @@ import { AllPgs, WhichPg } from './screens/allpgs.jsx';
 import { FounderApp } from './screens/founder.jsx';
 import { roomsPath } from './rooms.js';
 import { useLoad } from './useLoad.js';
+import { formatDate, todayIndia } from './tenants.js';
 
 const THEME_LABEL = { system: 'Theme: same as phone', light: 'Theme: light', dark: 'Theme: dark' };
 const THEME_ICON = { system: 'auto', light: 'sun', dark: 'moon' };
@@ -300,6 +301,13 @@ function PgSwitcher({ s }) {
 
 /** One-line notices at the top: archived PG, paused account, free trial ending. */
 function AccountBanners({ s }) {
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('apka-pg:hidden-notices') || '[]');
+    } catch {
+      return [];
+    }
+  });
   const pg = currentProperty(s);
   const acc = s.profile.account;
   const out = [];
@@ -319,6 +327,43 @@ function AccountBanners({ s }) {
         Contact Apka PG to keep going without a break.
       </p>,
     );
+  else if (s.profile.user.is_owner && acc.plan === 'paying' && acc.paid_until) {
+    const left = Math.round((new Date(acc.paid_until) - new Date(todayIndia())) / 864e5);
+    if (left <= 7)
+      out.push(
+        <p class={`banner-note${left < 0 ? ' bad' : ''}`} role="status" key="paid">
+          {left < 0
+            ? `Your Apka PG plan ran out on ${formatDate(acc.paid_until)}.`
+            : `Your Apka PG plan is paid until ${formatDate(acc.paid_until)}.`}{' '}
+          Contact Apka PG to renew.
+        </p>,
+      );
+  }
+  for (const n of s.profile.announcements || [])
+    if (!dismissed.includes(n.id))
+      out.push(
+        <div class={`banner-note announce${n.level === 'important' ? ' bad' : ''}`} role="status" key={n.id}>
+          <p>
+            <b>{n.title}</b> {n.body}
+          </p>
+          <button
+            type="button"
+            class="link-btn"
+            aria-label={`Hide: ${n.title}`}
+            onClick={() => {
+              const next = [...dismissed, n.id].slice(-50);
+              setDismissed(next);
+              try {
+                localStorage.setItem('apka-pg:hidden-notices', JSON.stringify(next));
+              } catch {
+                /* storage blocked: hidden until the page reloads */
+              }
+            }}
+          >
+            Hide
+          </button>
+        </div>,
+      );
   if (pg?.archived && !s.allMode)
     out.push(
       <p class="banner-note" role="status" key="archived">

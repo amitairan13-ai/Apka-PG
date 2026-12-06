@@ -2411,3 +2411,33 @@ textarea.input {
   white-space: pre-wrap;
   word-break: break-word;
 }
+.banner-note.announce {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.banner-note.announce p {
+  margin: 0;
+}
+.founder-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line, #ddd);
+  vertical-align: top;
+}
+.table-scroll {
+  overflow-x: auto;
+}
