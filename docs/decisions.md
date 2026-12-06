@@ -163,3 +163,19 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
 | Screens seen again | Shown at once from memory while a fresh copy loads; all copies forgotten on any save, sign-in or sign-out          | Instant back-navigation without ever acting on old figures |
 | Install            | "Install the app" on Your account: Android home screen, Windows/Mac app window (Chrome/Edge)                       | Android and computer apps without a store, today           |
 | Play Store / .exe  | Next step: Play Store app wrapping the same app (TWA) once a domain is chosen; a Windows .exe only if still needed | One codebase, every update reaches all devices at once     |
+
+## 2026-12-06 — Part 1: team access, multiple PGs, founder panel
+
+| Topic              | Decision                                                                                                                        | Why                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Access per PG      | One row per person per PG: role (admin, manager, caretaker, custom) plus switches; "All PGs" access only for admins             | Ravi can be manager in Rose PG and caretaker in Lily PG     |
+| Switches           | Grouped (See, Tenants, Money, Front desk, Setup, Team); a switch that needs another turns it on too; an edited preset is Custom | Fine control without impossible combinations                |
+| Safety             | Nobody can give more than they have; only the owner makes admins or gives All PGs; nobody edits themselves or the owner         | No one can promote themselves                               |
+| Checked everywhere | The server checks every route against the switch for that PG; a test walks all routes; no access = 404, missing switch = 403    | Hiding a button is not security                             |
+| Invites            | 48-hour link sent on WhatsApp; only a hash is stored; one use; can be cancelled or re-sent; the person sets their own password  | No passwords travel by chat                                 |
+| All PGs            | Looking only; totals are the sum of each PG's own figures; money only from PGs where the person may see reports; offline copy   | Nothing can be saved in the wrong PG                        |
+| Search             | Name or mobile across every PG the person may see tenants in                                                                    | "Which PG is Rahul in?"                                     |
+| Archive            | Only with no tenants staying and no money owed or held; read-only; can be restored; never deleted                               | Money and tenant data are never lost                        |
+| Copy settings      | New PG can copy notice, agreement, billing rules and facilities from another; never UPI, rooms, tenants or money                | Fast second PG without mixing data                          |
+| Founder panel      | Separate login from env vars, separate cookie; counts only (no tenant names, mobiles or payments); no "log in as customer"      | Privacy of tenants; the founder can't see what they needn't |
+| Plans              | Trial (30 days) → Paying or Paused; Paused = can see everything, change nothing; every founder change in an append-only log     | Stopping service never deletes or hides data                |

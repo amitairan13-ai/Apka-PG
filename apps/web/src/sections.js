@@ -102,10 +102,11 @@ export const SECTIONS = [
   {
     path: '/settings',
     label: 'Settings',
-    title: 'PG, staff & settings',
+    title: 'PG, team & settings',
     icon: 'settings',
     group: 'Manage',
-    permission: 'staff.view', // owner only
+    // Shown to anyone who can change something there (any one of these is enough).
+    permission: ['property.create', 'property.edit', 'rooms.manage', 'team.manage'],
     ready: true,
   },
 ];
@@ -118,8 +119,9 @@ const EXTRA = [
   { path: '/account', label: 'Your account' },
   { path: '/settings/pgs/new', label: 'Add a PG', parent: '/settings' },
   { path: /^\/settings\/pgs\/[^/]+$/, label: 'Edit PG', parent: '/settings' },
-  { path: '/settings/staff/new', label: 'Add staff', parent: '/settings' },
-  { path: /^\/settings\/staff\/[^/]+$/, label: 'Staff member', parent: '/settings' },
+  { path: '/settings/team', label: 'Team & access', parent: '/settings' },
+  { path: '/settings/team/new', label: 'Add a person', parent: '/settings' },
+  { path: /^\/settings\/(team|staff)\/[^/]+$/, label: 'Team member', parent: '/settings' },
   { path: '/settings/rooms', label: 'Rooms & beds', parent: '/settings' },
   { path: '/tenants/new', label: 'Add tenant', parent: '/tenants' },
   { path: '/tenants/import', label: 'Import tenants', parent: '/tenants' },

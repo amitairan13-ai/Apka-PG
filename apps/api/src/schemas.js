@@ -86,7 +86,9 @@ export const anyPassword = z
   .max(200);
 
 export const uuid = z.uuid();
-export const staffRole = z.enum(['manager', 'caretaker'], { error: 'Role must be manager or caretaker' });
+export const staffRole = z.enum(['admin', 'manager', 'caretaker', 'custom'], {
+  error: 'Choose a role: admin, manager, caretaker or custom',
+});
 
 // ── Rooms and beds ────────────────────────────────────────────────────────
 /** "101", " g-2 " → "G-2". Up to 10 letters, digits, "-" or "/". */

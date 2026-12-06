@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, onSignedOut } from './api.js';
 
-let state = { status: 'loading', profile: null, propertyId: null, error: null };
+let state = { status: 'loading', profile: null, propertyId: null, allMode: false, error: null };
 const listeners = new Set();
 const emit = () => listeners.forEach((fn) => fn(state));
 const set = (patch) => {
@@ -12,25 +12,53 @@ const set = (patch) => {
 
 const pickKey = (userId) => `apka-pg:${userId}`;
 
+const readSaved = (userId, suffix = '') => {
+  try {
+    return localStorage.getItem(pickKey(userId) + suffix);
+  } catch {
+    return null; // storage blocked
+  }
+};
+const save = (userId, value, suffix = '') => {
+  try {
+    localStorage.setItem(pickKey(userId) + suffix, value);
+  } catch {
+    /* still chosen for this visit */
+  }
+};
+
+/** PGs that count for "All PGs" (archived ones are only looked at one by one). */
+export const activePgs = (s) => s.profile?.properties.filter((p) => !p.archived) || [];
+
 function choosePropertyId(profile) {
   const ids = profile.properties.map((p) => p.id);
-  let saved;
-  try {
-    saved = localStorage.getItem(pickKey(profile.user.id));
-  } catch {
-    saved = null; // storage blocked
-  }
+  const active = profile.properties.filter((p) => !p.archived).map((p) => p.id);
+  const saved = readSaved(profile.user.id);
   if (saved && ids.includes(saved)) return saved;
   if (state.propertyId && ids.includes(state.propertyId)) return state.propertyId;
-  return ids[0] || null;
+  return active[0] || ids[0] || null;
+}
+
+/** "All PGs" stays chosen on this phone (brief B1), and only makes sense with 2 or more PGs. */
+function chooseAllMode(profile) {
+  if (profile.properties.filter((p) => !p.archived).length < 2) return false;
+  const saved = readSaved(profile.user.id, ':all');
+  if (saved !== null) return saved === '1';
+  return state.profile?.user.id === profile.user.id ? state.allMode : false;
 }
 
 export function signedIn(profile) {
-  set({ status: 'in', profile, propertyId: choosePropertyId(profile), error: null });
+  set({
+    status: 'in',
+    profile,
+    propertyId: choosePropertyId(profile),
+    allMode: chooseAllMode(profile),
+    error: null,
+  });
 }
 
 export function signedOut() {
-  set({ status: 'out', profile: null, propertyId: null, error: null });
+  set({ status: 'out', profile: null, propertyId: null, allMode: false, error: null });
 }
 
 /** Ask the server who we are (on app start, and after changes to PGs). */
@@ -44,12 +72,16 @@ export async function refresh() {
 
 export function selectProperty(id) {
   if (!state.profile || !state.profile.properties.some((p) => p.id === id)) return;
-  try {
-    localStorage.setItem(pickKey(state.profile.user.id), id);
-  } catch {
-    /* still selected for this visit */
-  }
-  set({ propertyId: id });
+  save(state.profile.user.id, id);
+  save(state.profile.user.id, '0', ':all');
+  set({ propertyId: id, allMode: false });
+}
+
+/** Look at every PG together. Read-only: anything that changes data asks "Which PG?" first. */
+export function selectAll() {
+  if (!state.profile || activePgs(state).length < 2) return;
+  save(state.profile.user.id, '1', ':all');
+  set({ allMode: true });
 }
 
 export async function signOut(all = false) {
@@ -70,5 +102,10 @@ export function useSession() {
   return s;
 }
 
-export const can = (s, permission) => !!s.profile?.permissions?.includes(permission);
+/** May the person do this — in the PG they are working in, or account-wide (e.g. add a PG)? */
+export const can = (s, permission) =>
+  Boolean(
+    s.profile?.permissions?.includes(permission) ||
+    s.profile?.properties.find((p) => p.id === s.propertyId)?.permissions?.includes(permission),
+  );
 export const currentProperty = (s) => s.profile?.properties.find((p) => p.id === s.propertyId) || null;

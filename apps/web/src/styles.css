@@ -802,6 +802,7 @@ p {
 .section-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 12px;
   margin: 32px 0 12px;
@@ -2164,4 +2165,231 @@ h2.sub {
 }
 .filters .flt-wide .field {
   margin: 0;
+}
+
+/* ── Team & access, All PGs, founder panel ── */
+.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.check input,
+.switch-row input {
+  width: 22px;
+  height: 22px;
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--ink);
+}
+.check span,
+.switch-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.access {
+  border: 0;
+  padding: 0;
+  margin: 8px 0 20px;
+}
+.access legend {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.big-check {
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+.access-pg {
+  border-top: 1px solid var(--line);
+  padding: 2px 0 10px;
+}
+.access-pg.on {
+  border-left: 4px solid var(--ink);
+  padding-left: 12px;
+}
+.role-chips,
+.sort-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+.switches {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px 14px 10px;
+  margin: 8px 0;
+}
+.switch-group {
+  border: 0;
+  padding: 0;
+  margin: 10px 0 0;
+}
+.switch-group legend {
+  font-weight: 800;
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mut);
+}
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.switch-row:last-child {
+  border-bottom: 0;
+}
+.switch-row input:disabled + span {
+  color: var(--mut);
+}
+.invite-box {
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  padding: 4px 18px 18px;
+  margin: 16px 0 24px;
+}
+.danger-zone {
+  border-top: 2px solid var(--ink);
+  margin-top: 32px;
+  padding-top: 4px;
+}
+.archived-list summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+.team-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 0 4px;
+}
+.avatar.small {
+  width: 32px;
+  height: 32px;
+}
+.menu-list .two-line small + small {
+  margin-top: 2px;
+}
+.menu-btn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-btn span.two-line {
+  flex: 1;
+}
+.menu-btn:hover,
+.pg-card:hover {
+  background: var(--soft);
+}
+.pg-cards {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 24px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.pg-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 14px 40px 14px 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pg-card .chev {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--mut);
+}
+.pg-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 18px;
+}
+.occ {
+  display: block;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.occ span {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+.all-search {
+  margin: 8px 0 16px;
+}
+.banners {
+  padding-top: 8px;
+}
+.banner-note {
+  margin: 0 0 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--soft);
+  border-left: 4px solid var(--ink);
+}
+.banner-note.bad {
+  background: var(--redsoft);
+  border-left-color: var(--red);
+  color: var(--redink);
+}
+.founder-main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px 16px 48px;
+}
+.founder .top-row {
+  justify-content: space-between;
+}
+.plain-row {
+  padding: 10px 4px;
+}
+.form.compact {
+  margin-top: 16px;
+}
+textarea.input {
+  min-height: 96px;
+  padding-top: 10px;
+  resize: vertical;
 }

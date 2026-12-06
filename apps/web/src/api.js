@@ -64,7 +64,8 @@ export async function api(method, path, body) {
     }
     if (res.ok) return { ok: true, status: res.status, data, error: null, fields: {} };
     if (res.status === 401) forgetAll();
-    if (res.status === 401 && !/^\/auth\/(login|signup|me|logout)/.test(path)) {
+    // The founder panel and invite links have their own sign-in: their 401s don't sign the app out.
+    if (res.status === 401 && !/^\/(auth\/(login|signup|me|logout)|founder\/|invites\/)/.test(path)) {
       signedOutListeners.forEach((fn) => fn());
     }
     return {

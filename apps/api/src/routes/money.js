@@ -9,8 +9,7 @@ import { addDays, isRealDate, todayIndia } from '../dates.js';
 import { inOrder, withTransaction } from '../db/tx.js';
 import { AppError, badRequest, conflict, notFound } from '../http/errors.js';
 import { validate } from '../http/validate.js';
-import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
-import { can } from '../auth/permissions.js';
+import { allowed, loadProperty, parseId, requirePermission } from '../auth/middleware.js';
 import {
   addEntries,
   duesStates,
@@ -96,21 +95,21 @@ export function checkModeReference(mode, reference, { modeField: mf = 'mode', re
   return ref;
 }
 
-/** No future dates; caretakers today or yesterday; owner and manager up to 60 days back. */
-export function checkEntryDate(role, d, { opening = false, today = todayIndia() } = {}) {
+/** No future dates; without the "older dates" switch today or yesterday; with it up to 60 days back. */
+export function checkEntryDate(canBackdate, d, { opening = false, today = todayIndia() } = {}) {
   if (d > today) throw fieldError(400, 'date', 'The date can’t be in the future');
   if (opening) {
     if (d < '2000-01-01') throw fieldError(400, 'date', 'Choose a date from 2000 on');
     return;
   }
-  const days = role === 'caretaker' ? CARETAKER_BACKDATE_DAYS : MAX_BACKDATE_DAYS;
+  const days = canBackdate ? MAX_BACKDATE_DAYS : CARETAKER_BACKDATE_DAYS;
   if (d < addDays(today, -days))
     throw fieldError(
       400,
       'date',
-      role === 'caretaker'
-        ? 'Caretakers can enter today’s or yesterday’s payments. Ask the owner for older ones.'
-        : `The date can be at most ${MAX_BACKDATE_DAYS} days back`,
+      canBackdate
+        ? `The date can be at most ${MAX_BACKDATE_DAYS} days back`
+        : 'You can enter today’s or yesterday’s payments. Ask the owner for older ones.',
     );
 }
 
@@ -316,14 +315,14 @@ export function moneyRoutes({ pool }) {
     async (req, res) => {
       const b = req.valid.body;
       const type = TYPES[b.type];
-      if (!can(req.user.role, type.perm))
+      if (!allowed(req, type.perm))
         throw new AppError(
           403,
           'NOT_ALLOWED',
           'Only the owner or manager can do this. You can collect payments and deposits.',
         );
       const today = todayIndia();
-      checkEntryDate(req.user.role, b.date, { opening: type.opening, today });
+      checkEntryDate(allowed(req, 'money.backdate'), b.date, { opening: type.opening, today });
       const reference = type.mode ? checkModeReference(b.mode, b.reference) : null;
       if (!type.mode && (b.mode || b.reference)) throw badRequest('This entry has no payment mode');
       if (type.note && !b.note) throw fieldError(400, 'note', 'Say what this is for');

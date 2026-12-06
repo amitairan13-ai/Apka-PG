@@ -1,6 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent, newMobile, PASSWORD, signUpOwner, startTestApp } from './helpers.js';
+import { PRESETS } from '../src/auth/permissions.js';
 
 let s;
 before(async () => {
@@ -92,20 +93,9 @@ test('staff: caretaker and manager see only their PGs and none of the owner-only
     careMe.properties.map((p) => p.id),
     [p1],
   );
-  assert.deepEqual(careMe.permissions, [
-    'property.view',
-    'rooms.view',
-    'tenant.view',
-    'tenant.manage',
-    'money.view',
-    'money.collect',
-    'billing.view',
-    'billing.meter',
-    'dues.view',
-    'dues.remind',
-    'desk.view',
-    'desk.manage',
-  ]);
+  assert.deepEqual(careMe.permissions, [], 'nothing outside the PG (no team, no new PGs)');
+  assert.deepEqual(careMe.properties[0].permissions, ['property.view', ...PRESETS.caretaker]);
+  assert.equal(careMe.properties[0].role, 'caretaker');
   assert.equal((await care.a.get(`/properties/${p2}`)).status, 404, 'not assigned = invisible');
   assert.equal((await mgr.a.get('/properties')).body.length, 2);
 
@@ -156,7 +146,9 @@ test('staff: switch off, role change and password reset sign them out at once', 
   const back = agent(s.base);
   assert.equal((await back.post('/auth/login', { mobile: care.mobile, password: PASSWORD })).status, 200);
   await owner.patch(`/staff/${care.id}`, { role: 'manager' });
-  assert.equal((await back.get('/auth/me')).status, 401, 'role change → sign in again with new rights');
+  const now = await back.get('/auth/me');
+  assert.equal(now.status, 200, 'a role change needs no new sign-in…');
+  assert.equal(now.body.properties[0].role, 'manager', '…the new rights apply at the next tap');
 
   const fresh = agent(s.base);
   await fresh.post('/auth/login', { mobile: care.mobile, password: PASSWORD });
@@ -259,13 +251,16 @@ test('two owners never see each other’s PGs or staff — every route answers 4
   // Even a direct database write can't link B's staff to A's PG.
   const bStaff = await addStaff(B.a, [B.propertyId]);
   await assert.rejects(
-    s.pool.query('INSERT INTO user_properties (account_id, user_id, property_id) VALUES ($1, $2, $3)', [
-      B.profile.user.id
-        ? (await s.pool.query('SELECT account_id FROM users WHERE id = $1', [bStaff.id])).rows[0].account_id
-        : null,
-      bStaff.id,
-      A.propertyId,
-    ]),
+    s.pool.query(
+      "INSERT INTO property_access (account_id, user_id, property_id, role, permissions) VALUES ($1, $2, $3, 'admin', '{}')",
+      [
+        B.profile.user.id
+          ? (await s.pool.query('SELECT account_id FROM users WHERE id = $1', [bStaff.id])).rows[0].account_id
+          : null,
+        bStaff.id,
+        A.propertyId,
+      ],
+    ),
     /foreign key/,
   );
   assert.ok(!s.logs.some((l) => /"level":"error"/.test(l)), 'no server errors:\n' + s.logs.join('\n'));

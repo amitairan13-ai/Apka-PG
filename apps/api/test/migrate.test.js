@@ -124,3 +124,56 @@ test('BIGINT comes back as a number and DATE as plain text (no timezone shift)',
     await assert.rejects(pool.query('SELECT 9007199254740993::bigint AS big'), /too large to handle safely/);
   });
 });
+
+test('0010: existing managers and caretakers keep exactly the rights and PGs they had', async () => {
+  const { PRESETS } = await import('../src/auth/permissions.js');
+  const { cp } = await import('node:fs/promises');
+  const { MIGRATIONS_DIR } = await import('../src/db/migrate.js');
+  await withDb(async (pool) => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'apka-mig-'));
+    for (const m of await readMigrations())
+      if (m.version < '0010')
+        await cp(path.join(MIGRATIONS_DIR, `${m.version}.sql`), path.join(dir, `${m.version}.sql`));
+    await migrate(pool, { dir });
+    const hash = 'scrypt$16384$8$1$x$y';
+    const acc = (await pool.query("INSERT INTO accounts (business_name) VALUES ('Old PG') RETURNING id"))
+      .rows[0].id;
+    const pg = (
+      await pool.query("INSERT INTO properties (account_id, name) VALUES ($1, 'Old PG') RETURNING id", [acc])
+    ).rows[0].id;
+    const user = async (role, mobile) =>
+      (
+        await pool.query(
+          'INSERT INTO users (account_id, name, mobile, password_hash, role) VALUES ($1, $2, $3, $4, $5) RETURNING id',
+          [acc, role, mobile, hash, role],
+        )
+      ).rows[0].id;
+    await user('owner', '+919000000001');
+    const mgr = await user('manager', '+919000000002');
+    const care = await user('caretaker', '+919000000003');
+    for (const u of [mgr, care])
+      await pool.query('INSERT INTO user_properties (account_id, user_id, property_id) VALUES ($1, $2, $3)', [
+        acc,
+        u,
+        pg,
+      ]);
+    await rm(dir, { recursive: true });
+
+    await migrate(pool);
+    const { rows } = await pool.query(
+      'SELECT user_id, property_id, role, permissions FROM property_access ORDER BY role DESC',
+    );
+    assert.deepEqual(rows, [
+      { user_id: mgr, property_id: pg, role: 'manager', permissions: PRESETS.manager },
+      { user_id: care, property_id: pg, role: 'caretaker', permissions: PRESETS.caretaker },
+    ]);
+    const roles = await pool.query('SELECT role, count(*)::int AS n FROM users GROUP BY role ORDER BY role');
+    assert.deepEqual(roles.rows, [
+      { role: 'member', n: 2 },
+      { role: 'owner', n: 1 },
+    ]);
+    const plan = await pool.query('SELECT plan, trial_ends_at - created_at AS trial FROM accounts');
+    assert.equal(plan.rows[0].plan, 'trial');
+    assert.equal(plan.rows[0].trial.days, 30);
+  });
+});

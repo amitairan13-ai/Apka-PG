@@ -333,7 +333,7 @@ test('roles: caretaker collects only; owner and manager also charge, credit, ref
   assert.equal((await entry(mgr, base, t.id, { type: 'credit', amount: 100, note: 'Goodwill' })).status, 201);
   assert.equal((await mgr.post(`${base}/entries/${p.body.id}/reverse`, { reason: 'Typo' })).status, 200);
   // The profile lists the new permissions per role.
-  const perms = (await care.get('/auth/me')).body.permissions;
+  const perms = (await care.get('/auth/me')).body.properties[0].permissions;
   assert.ok(perms.includes('money.collect') && !perms.includes('money.reverse'));
   void a;
 });

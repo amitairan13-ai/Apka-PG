@@ -44,6 +44,19 @@ const schema = z
     R2_SECRET_ACCESS_KEY: z.string().optional(),
     R2_BUCKET: z.string().optional(),
     R2_ENDPOINT: z.url().optional(), // only for tests; normally built from the account id
+    // The founder panel's login (Apka PG's own team). Both, or neither (then no founder login).
+    FOUNDER_MOBILE: z
+      .string()
+      .transform((v) => v.replace(/[\s-]/g, ''))
+      .transform((v) => (/^[6-9][0-9]{9}$/.test(v) ? `+91${v}` : v))
+      .pipe(z.string().regex(/^\+91[6-9][0-9]{9}$/, 'FOUNDER_MOBILE must be a 10-digit Indian mobile number'))
+      .optional(),
+    FOUNDER_PASSWORD: z
+      .string()
+      .min(10, 'FOUNDER_PASSWORD must be at least 10 characters')
+      .max(128)
+      .optional(),
+    FOUNDER_NAME: z.string().trim().min(1).max(80).default('Founder'),
   })
   .superRefine((c, ctx) => {
     const r2 = ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'];
@@ -53,6 +66,13 @@ const schema = z
         code: 'custom',
         path: ['R2'],
         message: `set all of ${r2.join(', ')} or none (missing: ${r2.filter((k) => !c[k]).join(', ')})`,
+      });
+    }
+    if (Boolean(c.FOUNDER_MOBILE) !== Boolean(c.FOUNDER_PASSWORD)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FOUNDER'],
+        message: 'set both FOUNDER_MOBILE and FOUNDER_PASSWORD, or neither',
       });
     }
     if (c.NODE_ENV === 'production' && /change-me/i.test(c.JWT_SECRET)) {
@@ -91,6 +111,9 @@ export function loadConfig(env = process.env) {
           accessKeyId: c.R2_ACCESS_KEY_ID,
           secretAccessKey: c.R2_SECRET_ACCESS_KEY,
         })
+      : null,
+    founder: c.FOUNDER_MOBILE
+      ? Object.freeze({ mobile: c.FOUNDER_MOBILE, password: c.FOUNDER_PASSWORD, name: c.FOUNDER_NAME })
       : null,
     cookieSecure: c.COOKIE_SECURE ? c.COOKIE_SECURE === 'true' : c.NODE_ENV === 'production',
   });
