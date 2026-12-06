@@ -702,9 +702,13 @@ function TenantAddForm({ s, pg, canRent, setup }) {
   }, []);
   // Keep a draft on this phone while typing (photos aren't kept). Nothing typed = no draft.
   const pristine = useRef(JSON.stringify(initial));
+  // Once the tenant is saved, no draft is written again — not even a save still waiting from the
+  // last keystroke (pressing "Add tenant" within 0.4 s of typing used to bring the draft back).
+  const finished = useRef(false);
   useEffect(() => {
-    if (JSON.stringify(v) === pristine.current) return undefined;
+    if (finished.current || JSON.stringify(v) === pristine.current) return undefined;
     const t = setTimeout(() => {
+      if (finished.current) return;
       try {
         localStorage.setItem(draftKey, JSON.stringify(v));
       } catch {
@@ -763,6 +767,7 @@ function TenantAddForm({ s, pg, canRent, setup }) {
     return r;
   };
   const done = async (t) => {
+    finished.current = true;
     try {
       localStorage.removeItem(draftKey);
     } catch {
