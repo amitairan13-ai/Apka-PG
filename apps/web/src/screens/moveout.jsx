@@ -300,7 +300,7 @@ function RenewAgreement({ pg, t, onDone, onCancel }) {
 // ── Move out & settle (live preview) ─────────────────────────────────────
 export function SettlePage({ id }) {
   const { pg, canSettle } = useMoveOutPg();
-  const d = useLoad(pg ? `${tenantsPath(pg.id)}/${id}` : null);
+  const d = useLoad(pg ? `${tenantsPath(pg.id)}/${id}` : null, { fresh: true });
   if (!pg) return null;
   if (d.loading && !d.data) return <Loading />;
   if (d.status === 404) return <NotFoundInline what="Tenant" back="/tenants" />;
@@ -700,7 +700,7 @@ export function SettlementCard({ st }) {
 
 export function SettlementPage({ id }) {
   const { pg } = useMoveOutPg();
-  const d = useLoad(pg ? `${pgPath(pg.id)}/settlements/${id}` : null);
+  const d = useLoad(pg ? `${pgPath(pg.id)}/settlements/${id}` : null, { fresh: true });
   if (!pg) return null;
   if (d.loading && !d.data) return <Loading />;
   if (d.status === 404) return <NotFoundInline what="Settlement" back="/move-out" />;

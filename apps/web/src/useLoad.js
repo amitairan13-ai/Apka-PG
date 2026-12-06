@@ -2,13 +2,15 @@
 // screen was left (no flicker of old data). A null path loads nothing.
 // A screen seen a moment ago shows its last data at once while the fresh copy loads (see api.js:
 // those copies are forgotten on every save, so nothing out of date is shown after a change).
+// Screens with a form pass { fresh: true }: a form is filled in from the server's current answer
+// only, never from a remembered copy (another phone may have changed something a moment ago).
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { api, currentGeneration, remember, rememberedGet } from './api.js';
 
-export function useLoad(path) {
+export function useLoad(path, { fresh = false } = {}) {
   const [st, setSt] = useState(() => ({
     loading: true,
-    data: path ? rememberedGet(path) : null,
+    data: path && !fresh ? rememberedGet(path) : null,
     error: null,
   }));
   const live = useRef(0);

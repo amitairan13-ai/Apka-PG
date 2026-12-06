@@ -260,8 +260,8 @@ function PickTenant({ pg, onPick }) {
 }
 
 function CollectFor({ s, pg, tenantId, type, onChange }) {
-  const t = useLoad(`${tenantsPath(pg.id)}/${tenantId}`);
-  const acc = useLoad(`${tenantsPath(pg.id)}/${tenantId}/account`);
+  const t = useLoad(`${tenantsPath(pg.id)}/${tenantId}`, { fresh: true });
+  const acc = useLoad(`${tenantsPath(pg.id)}/${tenantId}/account`, { fresh: true });
   if ((t.loading && !t.data) || (acc.loading && !acc.data)) return <Loading />;
   if (t.status === 404) return <NotFoundInline what="Tenant" back="/payments" />;
   if (t.error || acc.error)
@@ -788,7 +788,7 @@ const ADJUST = {
 
 export function TenantAccount({ pg, t }) {
   const { s, canAdjust, canReverse } = useMoneyPg();
-  const d = useLoad(`${tenantsPath(pg.id)}/${t.id}/account`);
+  const d = useLoad(`${tenantsPath(pg.id)}/${t.id}/account`, { fresh: true });
   const [form, setForm] = useState(null);
   const [reverse, setReverse] = useState(null);
   const [all, setAll] = useState(false);

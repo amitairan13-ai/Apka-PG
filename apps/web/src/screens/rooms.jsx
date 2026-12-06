@@ -457,7 +457,7 @@ export function RoomAdd() {
 }
 
 function RoomAddLoad({ pg }) {
-  const d = useLoad(roomsPath(pg.id));
+  const d = useLoad(roomsPath(pg.id), { fresh: true });
   if (d.loading && !d.data) return <Loading />;
   if (d.error) return <LoadError error={d.error} onRetry={d.reload} />;
   if (!d.data.floors.length) {
@@ -632,7 +632,7 @@ export function RoomEdit({ id }) {
 }
 
 function RoomEditLoad({ pg, id }) {
-  const d = useLoad(roomsPath(pg.id));
+  const d = useLoad(roomsPath(pg.id), { fresh: true });
   if (d.loading && !d.data) return <Loading />;
   if (d.error) return <LoadError error={d.error} onRetry={d.reload} />;
   const room = d.data.rooms.find((r) => r.id === id);

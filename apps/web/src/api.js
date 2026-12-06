@@ -49,6 +49,17 @@ export async function api(method, path, body) {
   const changes = method !== 'GET' && method !== 'HEAD';
   if (changes) forgetAll(); // whatever happens next, saved screens may now be out of date
   try {
+    return await send(method, path, body, ctrl, changes);
+  } finally {
+    clearTimeout(timer);
+    // Again once the change is done: a screen loaded while it was being saved may hold the old
+    // figures, and must not be remembered.
+    if (changes) forgetAll();
+  }
+}
+
+async function send(method, path, body, ctrl, changes) {
+  try {
     const res = await fetch(`/api${path}`, {
       method,
       headers: changes ? { 'Content-Type': 'application/json' } : {},
@@ -86,7 +97,5 @@ export async function api(method, path, body) {
         : 'No connection to the server.',
       fields: {},
     };
-  } finally {
-    clearTimeout(timer);
   }
 }

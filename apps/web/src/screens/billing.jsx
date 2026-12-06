@@ -67,7 +67,7 @@ export function Billing() {
   const thisMonth = todayIndia().slice(0, 7);
   const fromUrl = new URLSearchParams(window.location.search).get('m');
   const [ym, setYm] = useState(fromUrl && MONTH_RE.test(fromUrl) ? fromUrl : thisMonth);
-  const d = useLoad(pg ? `${moneyPath(pg.id)}/billing/${ym}` : null);
+  const d = useLoad(pg ? `${moneyPath(pg.id)}/billing/${ym}` : null, { fresh: true });
   if (!pg) return null;
   const go = (n) => {
     const next = addMonthsYm(ym, n);
@@ -598,7 +598,7 @@ const billMessage = (inv, url) =>
 
 export function InvoicePage({ id }) {
   const { pg } = useBillingPg();
-  const d = useLoad(pg ? `${moneyPath(pg.id)}/invoices/${id}` : null);
+  const d = useLoad(pg ? `${moneyPath(pg.id)}/invoices/${id}` : null, { fresh: true });
   if (!pg) return null;
   if (d.loading && !d.data) return <Loading />;
   if (d.status === 404) return <NotFoundInline what="Bill" back="/billing" />;
