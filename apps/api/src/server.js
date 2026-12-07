@@ -8,6 +8,7 @@ import { migrate } from './db/migrate.js';
 import { ensureFounder } from './routes/founder.js';
 import { createPool } from './db/pool.js';
 import { cleanup } from './auth/limits.js';
+import { startupMessage } from './startupError.js';
 
 const logger = createLogger({ silent: process.env.NODE_ENV === 'test' && !process.env.LOG_IN_TESTS });
 
@@ -86,6 +87,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  logger.error('startup failed', { err });
+  logger.error(startupMessage(err), { err });
   process.exit(1);
 });
