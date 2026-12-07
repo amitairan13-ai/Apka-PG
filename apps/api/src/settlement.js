@@ -15,6 +15,8 @@ import {
 import { addMonths, monthOf } from './dates.js';
 import { loadStays, monthName, planBills, settledMeter } from './generate.js';
 import { addEntries, balanceOf } from './ledger.js';
+import { unpricedMessage } from './services.js';
+import { AppError } from './http/errors.js';
 
 const rs = (p) => `₹${(p / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 export const MAX_UNITS = 100_000;
@@ -88,6 +90,8 @@ export async function workOut(c, p, t, input) {
   const start = [p.first_bill_month, monthOf(t.move_in)].sort()[1];
   for (let ym = start, n = 0; ym <= monthOf(D) && n < 60; ym = addMonthsYm(ym, 1), n++) {
     const plan = await planBills(c, p, ym, { only: t.id, moveOut: D, meter: false });
+    if (plan.unpriced.length)
+      throw new AppError(409, 'RATE_NOT_SET', unpricedMessage(plan.unpriced), { services: plan.unpriced });
     const b = plan.bills[0];
     if (b && b.total)
       items.push({

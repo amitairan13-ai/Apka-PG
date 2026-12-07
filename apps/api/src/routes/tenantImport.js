@@ -2,7 +2,7 @@
 // file and sends its cells as text; every rule is checked here, with the same rules as "add tenant".
 // All-or-nothing: one bad row → nothing is saved, and every problem is listed by row number.
 import express from 'express';
-import { loadServices, MAX_SERVICE, monthlyAmount } from '../services.js';
+import { loadServices, MAX_SERVICE, monthlyAmount, priceOf } from '../services.js';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { parseDateText, todayIndia } from '../dates.js';
@@ -313,8 +313,22 @@ async function check(db, p, headers, rows) {
             });
           continue;
         }
-        if (amount !== monthlyAmount(svc, null))
-          exceptions.push({ service: svc, mode: amount ? 'amount' : 'none', amount });
+        const price = priceOf(svc);
+        if (svc.mode === 'optin')
+          // Tenant chooses: the file says who takes it (at the PG price, or their own amount).
+          exceptions.push(
+            amount && amount === price
+              ? { service: svc, mode: 'optin', amount: 0 }
+              : { service: svc, mode: amount ? 'amount' : 'none', amount },
+          );
+        else if (amount !== monthlyAmount(svc, null)) {
+          const plan = amount ? svc.plans.find((pl) => pl.amount === amount) : null;
+          exceptions.push(
+            plan
+              ? { service: svc, mode: 'plan', amount: 0, plan_code: plan.code }
+              : { service: svc, mode: amount ? 'amount' : 'none', amount },
+          );
+        }
       }
       if (!rowErrors.length) {
         const rent = value.rent ?? bed.rent_per_bed;
@@ -372,9 +386,9 @@ export function tenantImportRoutes({ pool }) {
           const t = await insertTenant(c, req, p, x.row, { bed: x.bed, rent: x.rent });
           for (const e of x.exceptions)
             await c.query(
-              `INSERT INTO tenant_service_exceptions (account_id, property_id, tenant_id, service_id, mode, amount, reason, created_by)
-               VALUES ($1, $2, $3, $4, $5, $6, 'From the import file', $7)`,
-              [p.account_id, p.id, t.id, e.service.id, e.mode, e.amount, req.user.id],
+              `INSERT INTO tenant_service_exceptions (account_id, property_id, tenant_id, service_id, mode, amount, plan_code, reason, created_by)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, 'From the import file', $8)`,
+              [p.account_id, p.id, t.id, e.service.id, e.mode, e.amount, e.plan_code ?? null, req.user.id],
             );
         }
         await audit(c, req, 'tenant.import', { propertyId: p.id, detail: { count: ready.length } });

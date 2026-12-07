@@ -14,7 +14,7 @@ import { addEntries, balanceOf, balances, duesStates, lockTenant } from '../ledg
 import { paise, text } from '../schemas.js';
 import { checkModeReference, modeField, referenceField } from './money.js';
 import { lockInUntil } from '../settlement.js';
-import { tenantServices } from './services.js';
+import { saveMoveInChoices, tenantServices } from './services.js';
 import { createSchema, date, editSchema, maskId, resolveTenant } from '../tenantRules.js';
 
 const TABS = {
@@ -274,6 +274,7 @@ export function tenantRoutes({ pool, storage }) {
           if (errors.length) throw fieldErrors(errors);
           const rent = b.rent ?? bed.rent_per_bed;
           const saved = await insertTenant(c, req, p, row, { bed, rent });
+          await saveMoveInChoices(c, req, p, saved, b.services);
           await audit(c, req, 'tenant.create', {
             propertyId: p.id,
             detail: {

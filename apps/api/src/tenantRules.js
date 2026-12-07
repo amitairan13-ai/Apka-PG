@@ -68,6 +68,19 @@ export const createSchema = z.object({
   mobile: tenantFields.mobile,
   move_in: tenantFields.move_in,
   bed_id: z.string({ error: 'Choose a bed' }).uuid('Choose a bed'),
+  // Services where the tenant chooses (5.2a), asked once at move-in. Unanswered: the PG default.
+  services: z
+    .array(
+      z
+        .object({
+          service_id: z.uuid({ error: 'Reload the app and try again' }),
+          take: z.boolean({ error: 'Choose yes or no' }).optional(),
+          plan: z.string().trim().max(20).optional(),
+        })
+        .strict(),
+    )
+    .max(20)
+    .optional(),
 });
 
 export const editSchema = z.object({

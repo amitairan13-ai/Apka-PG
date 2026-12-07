@@ -330,6 +330,7 @@ function MeterRow({ pg, em, r, rate, reload, canMeter }) {
 
 // ── Step 2: preview, then make the bills ─────────────────────────────────
 function MakeBills({ pg, b, reload }) {
+  const s = useSession();
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -371,10 +372,17 @@ function MakeBills({ pg, b, reload }) {
         </>
       ) : !preview.ok ? (
         <div class="notice-bad" role="alert">
-          <p>
-            Enter {preview.electricity_month_name} meter readings first for room {preview.missing.join(', ')}.
-            No bills can be made until every meter room is read.
-          </p>
+          {preview.unpriced?.length ? (
+            <p>
+              {preview.message}{' '}
+              {can(s, 'property.edit') && <Link href="/settings/services">Open Services</Link>}
+            </p>
+          ) : (
+            <p>
+              Enter {preview.electricity_month_name} meter readings first for room{' '}
+              {preview.missing.join(', ')}. No bills can be made until every meter room is read.
+            </p>
+          )}
           <button type="button" class="btn btn-ghost" onClick={() => setPreview(null)}>
             OK
           </button>
