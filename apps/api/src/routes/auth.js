@@ -1,5 +1,6 @@
 // Sign up, sign in, sign out, who am I, change password.
 import express from 'express';
+import { addDefaultServices } from '../services.js';
 import { z } from 'zod';
 import { audit } from '../audit.js';
 import { withTransaction } from '../db/tx.js';
@@ -155,9 +156,11 @@ export function authRoutes({ pool, config }) {
           [accountId, b.name, b.mobile, hash],
         );
         const p = await c.query(
-          'INSERT INTO properties (account_id, name, city) VALUES ($1, $2, $3) RETURNING id',
+          'INSERT INTO properties (account_id, name, city) VALUES ($1, $2, $3) RETURNING id, account_id',
           [accountId, b.pg_name, b.city || ''],
         );
+        // Services start as defaults; the next screen asks "What does your PG offer?".
+        await addDefaultServices(c, p.rows[0]);
         const { token, user } = await startSession(c, req, u.rows[0].id);
         await audit(c, req, 'account.signup', {
           user,

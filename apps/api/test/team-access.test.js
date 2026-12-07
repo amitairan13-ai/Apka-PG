@@ -9,6 +9,7 @@ import { requirePermission } from '../src/auth/middleware.js';
 import { roomRoutes } from '../src/routes/rooms.js';
 import { tenantImportRoutes } from '../src/routes/tenantImport.js';
 import { tenantRoutes } from '../src/routes/tenants.js';
+import { serviceRoutes } from '../src/routes/services.js';
 import { moneyRoutes } from '../src/routes/money.js';
 import { billingRoutes } from '../src/routes/billing.js';
 import { moveOutRoutes } from '../src/routes/moveout.js';
@@ -77,6 +78,7 @@ const PG_ROUTERS = [
   roomRoutes,
   tenantImportRoutes,
   tenantRoutes,
+  serviceRoutes,
   moneyRoutes,
   billingRoutes,
   moveOutRoutes,

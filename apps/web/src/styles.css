@@ -2441,3 +2441,59 @@ textarea.input {
 .table-scroll {
   overflow-x: auto;
 }
+
+/* Services (Settings → Services, tenant page) */
+.tag-own {
+  border-style: dashed;
+  font-weight: 600;
+}
+fieldset.card.service {
+  margin: 0 0 12px;
+}
+fieldset.card.service > legend {
+  padding: 0 6px;
+}
+fieldset.card.service.has-error {
+  border-color: var(--red);
+}
+/* Services (5.2a): rate not set, the review before saving, changes from later months, plans,
+   the bulk on/off bar on the Tenants list. */
+.tag-warn {
+  background: var(--redsoft);
+  color: var(--redink);
+  border-color: var(--red);
+  margin-left: 6px;
+}
+.card.review {
+  border-width: 2px;
+}
+.card.review ul,
+.upcoming {
+  margin: 8px 0 12px;
+  padding-left: 20px;
+}
+.upcoming li {
+  margin: 4px 0;
+}
+.plan-row {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.plan-row > * {
+  flex: 1 1 140px;
+}
+.plain-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.plain-list > li {
+  padding: 6px 0;
+}
+.card.bulk {
+  margin: 0 0 12px;
+}
+.pick-row {
+  width: 100%;
+  align-items: center;
+}

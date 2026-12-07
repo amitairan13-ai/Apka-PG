@@ -3,6 +3,7 @@
 // Nothing with history is deleted: a bed, room or floor that later records point at is retired.
 import express from 'express';
 import { z } from 'zod';
+import { roomElectricity, sameAsPg } from '../services.js';
 import { pickList, ROOM_AMENITIES, sameList } from '../amenities.js';
 import { audit } from '../audit.js';
 import { bedStatuses, occupiedBedIds } from '../beds.js';
@@ -46,6 +47,8 @@ const roomItem = z.object({
 const createBody = z
   .object({
     ...roomFields,
+    // Left out: the PG's electricity (Settings → Services).
+    elec_mode: roomFields.elec_mode.optional(),
     // Either room numbers that all get the details above…
     room_nos: z
       .array(roomNo, { error: 'Enter at least one room number' })
@@ -87,6 +90,15 @@ const orderBody = z.object({
 });
 
 /** Fixed electricity needs an amount; any other mode never keeps one. Returns the stored value. */
+/** The PG's electricity service (rooms follow it unless they have their own setting). */
+async function pgElectricity(c, propertyId) {
+  const { rows } = await c.query(
+    "SELECT mode, amount FROM property_services WHERE property_id = $1 AND key = 'electricity'",
+    [propertyId],
+  );
+  return rows[0] ? { mode: rows[0].mode, amount: Number(rows[0].amount) } : { mode: 'meter', amount: 0 };
+}
+
 function fixedAmount(mode, amount) {
   if (mode !== 'fixed') return null;
   if (amount === null || amount === undefined) {
@@ -119,6 +131,7 @@ function publicRoom(r, beds, statuses = new Map()) {
     rent_per_bed: r.rent_per_bed,
     elec_mode: r.elec_mode,
     elec_fixed_per_bed: r.elec_fixed_per_bed,
+    elec_own: r.elec_own,
     amenities: r.amenities,
     notes: r.notes,
     version: r.version,
@@ -414,7 +427,6 @@ export function roomRoutes({ pool }) {
   // ── Rooms ──────────────────────────────────────────────────────────────
   r.post('/rooms', requirePermission('rooms.manage'), validate({ body: createBody }), async (req, res) => {
     const b = req.valid.body;
-    const elecFixed = fixedAmount(b.elec_mode, b.elec_fixed_per_bed);
     const common = {
       sharing: b.sharing,
       ac: b.ac,
@@ -434,6 +446,13 @@ export function roomRoutes({ pool }) {
       const created = await withTransaction(pool, async (c) => {
         const p = await pg(c, req);
         await c.query('SELECT id FROM properties WHERE id = $1 FOR UPDATE', [p.id]);
+        const pgElec = await pgElectricity(c, p.id);
+        const elecMode = b.elec_mode ?? roomElectricity(pgElec).elec_mode;
+        const elecFixed =
+          b.elec_mode === undefined
+            ? roomElectricity(pgElec).elec_fixed_per_bed
+            : fixedAmount(b.elec_mode, b.elec_fixed_per_bed);
+        const elecOwn = !sameAsPg({ elec_mode: elecMode, elec_fixed_per_bed: elecFixed }, pgElec);
         await checkFloor(c, p.id, b.floor_id);
         const taken = await takenRoomNos(c, p.id, nos);
         if (taken.length) throw roomsTaken(taken);
@@ -449,8 +468,8 @@ export function roomRoutes({ pool }) {
         for (const spec of specs) {
           const { rows } = await c.query(
             `INSERT INTO rooms (account_id, property_id, floor_id, room_no, sharing, ac, balcony,
-                                attached_bath, rent_per_bed, elec_mode, elec_fixed_per_bed, amenities, notes)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING *`,
+                                attached_bath, rent_per_bed, elec_mode, elec_fixed_per_bed, amenities, notes, elec_own)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
             [
               p.account_id,
               p.id,
@@ -461,10 +480,11 @@ export function roomRoutes({ pool }) {
               spec.balcony,
               spec.attached_bath,
               spec.rent_per_bed,
-              b.elec_mode,
+              elecMode,
               elecFixed,
               spec.amenities,
               spec.notes,
+              elecOwn,
             ],
           );
           await syncBeds(c, rows[0], spec.sharing);
@@ -481,8 +501,9 @@ export function roomRoutes({ pool }) {
             attached_bath: b.attached_bath,
             rent_per_bed: b.rent_per_bed,
             amenities: common.amenities,
-            elec_mode: b.elec_mode,
+            elec_mode: elecMode,
             elec_fixed_per_bed: elecFixed,
+            elec_own: elecOwn,
             // Rooms that differ from the details above, and how.
             ...(b.rooms && b.rooms.some((x) => Object.keys(x).length > 1)
               ? { rooms: b.rooms.filter((x) => Object.keys(x).length > 1) }
@@ -535,6 +556,7 @@ export function roomRoutes({ pool }) {
             if (taken.length)
               throw fieldError(409, 'room_no', `Room ${after.room_no} already exists in this PG`);
           }
+          after.elec_own = !sameAsPg(after, await pgElectricity(c, p.id));
           const beds = await syncBeds(c, before, after.sharing);
           const cols = [
             'floor_id',
@@ -548,6 +570,7 @@ export function roomRoutes({ pool }) {
             'elec_fixed_per_bed',
             'amenities',
             'notes',
+            'elec_own',
           ];
           if (after.notes === undefined || after.notes === null) after.notes = '';
           const { rows } = await c.query(

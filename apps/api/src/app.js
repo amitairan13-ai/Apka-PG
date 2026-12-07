@@ -19,6 +19,7 @@ import { duesRoutes } from './routes/dues.js';
 import { moneyRoutes, publicReceiptRoutes } from './routes/money.js';
 import { tenantImportRoutes } from './routes/tenantImport.js';
 import { tenantRoutes } from './routes/tenants.js';
+import { serviceRoutes } from './routes/services.js';
 import { createStorage } from './storage.js';
 import { staffRoutes } from './routes/staff.js';
 import { inviteRoutes } from './routes/invites.js';
@@ -108,6 +109,7 @@ export function createApp({
   api.use('/properties/:propertyId', roomRoutes({ pool, config }));
   api.use('/properties/:propertyId', tenantImportRoutes({ pool, config }));
   api.use('/properties/:propertyId', tenantRoutes({ pool, config, storage }));
+  api.use('/properties/:propertyId', serviceRoutes({ pool, config }));
   api.use('/properties/:propertyId', moneyRoutes({ pool, config }));
   api.use('/properties/:propertyId', billingRoutes({ pool, config }));
   api.use('/properties/:propertyId', moveOutRoutes({ pool }));

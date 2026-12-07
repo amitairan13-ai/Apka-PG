@@ -204,3 +204,37 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
 | People       | One list of everyone who signs in, across all customers, searchable by name, business or mobile; tenants never listed                                                                                         | Support calls: find who is calling                             |
 | Notices      | Founder → all customers, 1–60 days, normal or important; can be taken down early; each person can hide one once read                                                                                          | Tell everyone about maintenance or new features                |
 | Occupancy    | Filled beds ÷ beds, per PG, per customer and in total                                                                                                                                                         | How customers are doing                                        |
+
+## 2026-12-06 — Services once per PG (food, laundry, electricity, parking, Wi-Fi, custom)
+
+| Topic           | Decision                                                                                                                                                                                                                                       | Why                                                    |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Per PG          | Each service is Not offered / Included in rent / Charged ₹X a month (electricity: sub-meter per room / fixed ₹X per bed / included); set right after sign-up ("What does your PG offer?", can be skipped) and in Settings → Services           | Staff no longer type food and laundry for every tenant |
+| Tenants         | Every tenant follows the PG; the bill works the amounts out when it is made                                                                                                                                                                    | One change reaches everyone                            |
+| Exceptions      | Per tenant only where needed: "doesn't take it" or "a different amount", with a reason; ended, never deleted; need the rent right (owner/manager)                                                                                              | Real life has exceptions; history kept                 |
+| Timing          | A change counts from the next bill; bills already made are frozen                                                                                                                                                                              | Money never changes behind anyone's back               |
+| Not offered     | No bill line, hidden on tenant screens, exceptions refused; turning a service off is refused while current tenants have their own amount (names listed)                                                                                        | Part 5.3 / 5.4                                         |
+| Electricity     | Rooms follow the PG unless a room has its own setting; meter electricity has no per-tenant amount (it is shared by reading)                                                                                                                    | Rooms still differ in real PGs                         |
+| Own services    | Up to 10 per PG (housekeeping, gym…); "stop" keeps them in history                                                                                                                                                                             | Custom charges without code changes                    |
+| Moving old data | PG price = what most current tenants paid; anyone different (current, left or cancelled) keeps their exact amount as an exception; old tenant columns kept untouched; the migration checks every tenant and room and refuses on any difference | Nothing lost, every bill identical                     |
+
+## 2026-12-07 — Services: the full 5.2a
+
+- **Modes per PG service:** not offered · included in rent (shows a ₹0 "— included in rent" line) ·
+  charged to everyone · charged, tenant chooses (`optin`; asked at move-in, pre-ticked by the PG
+  default; a tenant who never answered follows that default). Electricity: included · sub-meter ·
+  fixed per bed. Food can have plans (veg / non-veg…) with a default plan. Housekeeping is built in.
+- **One rule decides each charge** (`tenantCharge` in `apps/api/src/services.js`): PG mode → tenant
+  exception → tenant choice. Billing, settlement, previews and screens all use it.
+- **No rate at sign-up.** "Charged" may be saved without a rate; bills and settlements for anyone who
+  would pay it are refused with "Set the Food rate in Settings → Services first" (409 RATE_NOT_SET).
+- **From a month.** A PG change is stored in `property_service_changes` from a month not billed yet
+  (default: the first open month); earlier months keep their setting. Tenant exceptions and choices
+  run from a month to a month. Rescheduling cancels rows, never deletes them. Electricity changes
+  still count from the next bill made, because rooms carry the setting and meter bills look back.
+- **Exceptions need a reason** (own amount, doesn't take it). A tenant's own choice in "tenant
+  chooses" mode is not an exception and needs no reason.
+- **Preview before saving** ("From January 2027: adds ₹3,000 a month for 87 tenants; 4 tenants with
+  exceptions are not changed") and **bulk on/off** from the Tenants list (Select).
+- **Not built yet:** laundry "pay per use" (needs laundry orders, Part 2 B) and the feature checklist
+  (5.1, 5.3–5.6).

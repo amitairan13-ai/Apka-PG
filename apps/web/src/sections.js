@@ -123,6 +123,8 @@ const EXTRA = [
   { path: '/settings/team/new', label: 'Add a person', parent: '/settings' },
   { path: /^\/settings\/(team|staff)\/[^/]+$/, label: 'Team member', parent: '/settings' },
   { path: '/settings/rooms', label: 'Rooms & beds', parent: '/settings' },
+  { path: '/settings/services', label: 'Services', parent: '/settings' },
+  { path: '/welcome', label: 'What does your PG offer?', parent: '/' },
   { path: '/tenants/new', label: 'Add tenant', parent: '/tenants' },
   { path: '/tenants/import', label: 'Import tenants', parent: '/tenants' },
   { path: /^\/tenants\/[^/]+\/edit$/, label: 'Edit tenant', parent: '/tenants' },

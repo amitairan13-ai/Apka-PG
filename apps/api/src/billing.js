@@ -84,13 +84,28 @@ export function splitByDays(cost, people) {
   return out;
 }
 
+/** Bill lines that are a monthly service (food, laundry, parking, Wi-Fi, a PG's own). */
+export const SERVICE_KINDS = new Set(['food', 'laundry', 'parking', 'wifi', 'service']);
+const KIND_NAME = { food: 'Food', laundry: 'Laundry', parking: 'Parking', wifi: 'Wi-Fi', service: 'Service' };
+
 const rs = (p) => `₹${(p / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 
 /**
  * The lines of one bill. t: the tenant's monthly amounts; elec: [{ label, amount }].
  * Discount never takes the bill below zero; GST on what's left, whole rupees.
  */
-export function buildLines({ rent, food, laundry, parking, discount, days, len, elec = [], gstPct = 0 }) {
+export function buildLines({
+  rent,
+  food = 0,
+  laundry = 0,
+  parking = 0,
+  charges,
+  discount,
+  days,
+  len,
+  elec = [],
+  gstPct = 0,
+}) {
   const part = days < len;
   const tag = part ? ` · ${days} of ${len} days` : '';
   const lines = [];
@@ -98,9 +113,16 @@ export function buildLines({ rent, food, laundry, parking, discount, days, len, 
     if (amount) lines.push({ kind, label, full_month_amount: full, amount });
   };
   add('rent', `Rent${tag}`, rent, proRata(rent, days, len));
-  add('food', `Food${tag}`, food, proRata(food, days, len));
-  add('laundry', `Laundry${tag}`, laundry, proRata(laundry, days, len));
-  add('parking', `Parking${tag}`, parking, proRata(parking, days, len));
+  // Services in bill order: [{ kind, label, full, included }] (from the PG's services), or the three
+  // old ones. "Included in rent" shows as a ₹0 line so the tenant sees what they get (5.2a).
+  const list = charges ?? [
+    { kind: 'food', label: 'Food', full: food },
+    { kind: 'laundry', label: 'Laundry', full: laundry },
+    { kind: 'parking', label: 'Parking', full: parking },
+  ];
+  for (const x of list)
+    if (x.included) lines.push({ kind: x.kind, label: x.label, full_month_amount: 0, amount: 0 });
+    else add(x.kind, `${x.label}${tag}`, x.full, proRata(x.full, days, len));
   for (const e of elec) add('elec', e.label, e.full ?? null, e.amount);
   const before = lines.reduce((s, l) => s + l.amount, 0);
   const disc = Math.min(proRata(discount, days, len), before);
@@ -189,11 +211,17 @@ export function shortenedTotal(lines, { newDays, len, gstPct }) {
           ? l.amount
           : Math.min(l.amount, proRata(l.full_month_amount, newDays, len)),
     }));
+  // Service lines keep their name; the "· 12 of 31 days" part is worked out again.
+  const charges = lines
+    .filter((l) => SERVICE_KINDS.has(l.kind))
+    .map((l) => ({
+      kind: l.kind,
+      label: (l.label ?? KIND_NAME[l.kind]).replace(/ · \d+ of \d+ days$/, ''),
+      full: l.full_month_amount ?? 0,
+    }));
   return buildLines({
     rent: full('rent'),
-    food: full('food'),
-    laundry: full('laundry'),
-    parking: full('parking'),
+    charges,
     discount: -full('disc'),
     days: newDays,
     len,

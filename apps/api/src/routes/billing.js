@@ -14,6 +14,7 @@ import { duesStates, amountInWords } from '../ledger.js';
 import { loadProperty, parseId, requirePermission } from '../auth/middleware.js';
 import { paise } from '../schemas.js';
 import { MAX_RENT } from '../tenantRules.js';
+import { unpricedMessage } from '../services.js';
 
 const MONTH = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
 const month = (label = 'Month') =>
@@ -259,6 +260,7 @@ export function billingRoutes({ pool }) {
           skipped: plan.skipped,
           total: plan.bills.reduce((s, b) => s + b.total, 0),
           missing: plan.missing,
+          unpriced: plan.unpriced,
           electricity_month_name: monthName(plan.electricity_month),
           bills: plan.bills.map((b) => ({
             tenant: { id: b.tenant.id, name: b.tenant.name },
@@ -271,6 +273,12 @@ export function billingRoutes({ pool }) {
             total: b.total,
           })),
         };
+        // Charged but no rate set yet (5.2a): never bill ₹0 by mistake. Nothing is made.
+        if (plan.unpriced.length) {
+          const message = unpricedMessage(plan.unpriced);
+          if (dry) return { status: 200, body: { ...summary, ok: false, message } };
+          throw new AppError(409, 'RATE_NOT_SET', message, { services: plan.unpriced });
+        }
         if (plan.missing.length) {
           if (dry) return { status: 200, body: { ...summary, ok: false } };
           throw new AppError(

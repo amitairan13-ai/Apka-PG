@@ -20,6 +20,7 @@ import { amenityText, ELEC, roomsPath, roomType, sharingOption } from '../rooms.
 import { can, currentProperty, useSession } from '../session.js';
 import { toast } from '../toast.jsx';
 import { useLoad } from '../useLoad.js';
+import { describe } from './services.jsx';
 import { BackLink, LoadError, Loading, NotFoundInline, OwnerOnly } from './settings.jsx';
 
 const MAX_PER_ADD = 50;
@@ -308,7 +309,7 @@ export function roomRange(from, to) {
 }
 
 /** Turns the form's text into what the server wants, or field errors to show. */
-function readRoomFields(v) {
+function readRoomFields(v, pgElec = null) {
   const errors = {};
   const rent = parseRupees(v.rent);
   if (rent === null) errors.rent_per_bed = 'Enter the rent for one bed, like 8000';
@@ -319,6 +320,17 @@ function readRoomFields(v) {
     if (fixed === null) errors.elec_fixed_per_bed = 'Enter the fixed electricity amount per bed';
     else if (Number.isNaN(fixed)) errors.elec_fixed_per_bed = 'Enter the amount like 400 or 400.50';
   }
+  // "Same as the PG": the PG's setting (the server keeps the room following the PG).
+  const elec =
+    v.elec_mode !== 'pg'
+      ? { elec_mode: v.elec_mode, elec_fixed_per_bed: v.elec_mode === 'fixed' ? fixed : null }
+      : pgElec
+        ? pgElec.mode === 'meter'
+          ? { elec_mode: 'meter', elec_fixed_per_bed: null }
+          : pgElec.mode === 'charged'
+            ? { elec_mode: 'fixed', elec_fixed_per_bed: pgElec.amount }
+            : { elec_mode: 'none', elec_fixed_per_bed: null }
+        : {};
   return {
     errors,
     body: {
@@ -328,8 +340,7 @@ function readRoomFields(v) {
       balcony: v.balcony,
       attached_bath: v.attached_bath,
       rent_per_bed: rent,
-      elec_mode: v.elec_mode,
-      elec_fixed_per_bed: v.elec_mode === 'fixed' ? fixed : null,
+      ...elec,
       amenities: v.amenities,
       notes: v.notes,
     },
@@ -338,7 +349,13 @@ function readRoomFields(v) {
 
 const invalid = (fields) => ({ ok: false, status: 400, error: null, fields, data: null });
 
-function RoomFields({ f, floors, many = false }) {
+/** The PG's electricity (Settings → Services), for "Same as the PG". */
+function usePgElectricity(pg) {
+  const d = useLoad(`/properties/${pg.id}/services`);
+  return d.data?.services.find((x) => x.key === 'electricity') ?? null;
+}
+
+function RoomFields({ f, floors, many = false, pgElec = null }) {
   const v = f.values;
   const pick = (k) => (val) => f.setValues((o) => ({ ...o, [k]: val }));
   return (
@@ -420,6 +437,20 @@ function RoomFields({ f, floors, many = false }) {
       />
       <fieldset class="field choice">
         <legend>Electricity</legend>
+        {pgElec && (
+          <label class="choice-opt">
+            <input
+              type="radio"
+              name="elec_mode"
+              checked={v.elec_mode === 'pg'}
+              onChange={() => pick('elec_mode')('pg')}
+            />
+            <span>
+              <b>Same as the PG</b>
+              <small class="mut">{describe(pgElec)}. Follows Settings → Services when it changes.</small>
+            </span>
+          </label>
+        )}
         {Object.entries(ELEC).map(([mode, [label, info]]) => (
           <label class="choice-opt" key={mode}>
             <input
@@ -478,6 +509,7 @@ function RoomAddLoad({ pg }) {
 }
 
 function RoomAddForm({ pg, floors }) {
+  const pgElec = usePgElectricity(pg);
   const f = useForm({
     many: false,
     room_no: '',
@@ -489,7 +521,7 @@ function RoomAddForm({ pg, floors }) {
     balcony: false,
     attached_bath: true,
     rent: '',
-    elec_mode: 'meter',
+    elec_mode: 'pg',
     elec_fixed: '',
     amenities: [],
     notes: '',
@@ -499,7 +531,7 @@ function RoomAddForm({ pg, floors }) {
   const v = f.values;
   const range = v.many && v.from && v.to ? roomRange(v.from, v.to) : null;
   const send = async (vals) => {
-    const { errors, body } = readRoomFields(vals);
+    const { errors, body } = readRoomFields(vals, pgElec);
     let room_nos;
     if (vals.many) {
       const rr = roomRange(vals.from, vals.to);
@@ -613,7 +645,7 @@ function RoomAddForm({ pg, floors }) {
           />
         )}
         {range?.nos && <h2 class="sub">Same for all rooms</h2>}
-        <RoomFields f={f} floors={floors} many={Boolean(range?.nos)} />
+        <RoomFields f={f} floors={floors} many={Boolean(range?.nos)} pgElec={pgElec} />
         {range?.nos && <RoomByRoom nos={range.nos} common={v} own={own} setOwn={setOwn} errors={f.errors} />}
         <Submit busy={f.busy} busyText="Adding…">
           {range?.nos ? `Add ${range.nos.length} rooms` : 'Add room'}
@@ -650,6 +682,7 @@ function RoomEditLoad({ pg, id }) {
 
 function RoomEditForm({ pg, room, floors, reload }) {
   const [stale, setStale] = useState(false);
+  const pgElec = usePgElectricity(pg);
   const f = useForm({
     room_no: room.room_no,
     floor_id: room.floor_id,
@@ -658,14 +691,14 @@ function RoomEditForm({ pg, room, floors, reload }) {
     balcony: room.balcony,
     attached_bath: room.attached_bath,
     rent: rupeesInput(room.rent_per_bed),
-    elec_mode: room.elec_mode,
+    elec_mode: room.elec_own ? room.elec_mode : 'pg',
     elec_fixed: rupeesInput(room.elec_fixed_per_bed),
     amenities: room.amenities || [],
     notes: room.notes || '',
   });
   const path = `${roomsPath(pg.id)}/${room.id}`;
   const send = async (vals) => {
-    const { errors, body } = readRoomFields(vals);
+    const { errors, body } = readRoomFields(vals, pgElec);
     if (!vals.room_no.trim()) errors.room_no = 'Enter the room number';
     if (Object.keys(errors).length) return invalid(errors);
     const r = await api('PATCH', path, { ...body, room_no: vals.room_no, version: room.version });
@@ -724,7 +757,7 @@ function RoomEditForm({ pg, room, floors, reload }) {
           maxLength={10}
           autoCapitalize="characters"
         />
-        <RoomFields f={f} floors={floors} />
+        <RoomFields f={f} floors={floors} pgElec={pgElec} />
         {newSharing !== room.sharing && (
           <p class="hint" aria-live="polite">
             {newSharing > room.sharing

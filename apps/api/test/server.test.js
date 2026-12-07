@@ -28,6 +28,13 @@ test('refuses to start with missing settings, and says why', async () => {
   assert.match(p.output(), /JWT_SECRET/);
 });
 
+test('a database that cannot be reached: the log line itself says so', async () => {
+  const port = await freePort(); // nothing listens there
+  const p = run({ DATABASE_URL: `postgres://u:pw@127.0.0.1:${port}/db`, JWT_SECRET: TEST_SECRET });
+  assert.equal(await p.exited, 1);
+  assert.match(p.output(), /"msg":"startup failed: [^"]*ECONNREFUSED[^"]*Cannot reach the database/);
+});
+
 test('starts, migrates, answers health, and stops cleanly on SIGTERM', async () => {
   const db = await createTestDatabase();
   const port = await freePort();

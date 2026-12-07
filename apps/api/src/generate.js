@@ -16,6 +16,7 @@ import {
   meterShares,
 } from './billing.js';
 import { financialYear } from './ledger.js';
+import { fixedElectricity, loadExceptions, loadServices, serviceLines } from './services.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const monthName = (ym) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
@@ -90,10 +91,10 @@ export async function settledMeter(c, propertyId, em) {
 }
 
 /**
- * Works out month `ym`'s bills for PG `p`. Returns { bills, skipped, missing, readings }:
- *  bills: [{ tenant, period, days, len, bill_date, due_date, bed_label, lines, total }]
+ * Works out month `ym`'s bills for PG `p`. Returns { bills, skipped, missing, readings, unpriced }:
  *  skipped: tenants already billed for this month; missing: meter rooms without a reading;
- *  readings: meter readings this run uses (to lock).
+ *  readings: meter readings this run uses (to lock); unpriced: names of services charged without a
+ *  rate that someone in this run takes (bills must wait: never a ₹0 charge by mistake).
  * opts.only + opts.moveOut: just that tenant, as if leaving that day (move-out settlement), and
  * opts.meter = false leaves out meter electricity (the settlement works that out itself).
  */
@@ -109,6 +110,12 @@ export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) 
     [p.id],
   );
   const settled = await settledIds(c, p.id);
+  // Services: the PG's, with each tenant's exceptions (worked out now, for this bill).
+  // As they are in this month: a change from a later month doesn't touch it (5.2a).
+  const services = await loadServices(c, p.id, { month: ym });
+  const elecService = services.find((s) => s.key === 'electricity');
+  const exceptions = await loadExceptions(c, p.id, { month: ym });
+  const unpriced = new Set(); // services charged without a rate yet, someone here takes them
   const billed = new Set(done.map((d) => d.tenant_id));
   const staysOf = (id) => stays.filter((s) => s.tenant_id === id);
 
@@ -128,16 +135,22 @@ export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) 
     const rent = (mine.filter((r) => r.from_month <= ym).pop() || mine[0])?.rent ?? 0;
     const elec = [];
     const own = staysOf(t.id);
+    const mine_ = exceptions.get(t.id) || new Map();
+    const elecException = elecService && mine_.get(elecService.id);
     for (const s of own) {
-      if (s.elec_mode !== 'fixed' || !s.elec_fixed_per_bed) continue;
+      if (s.elec_mode !== 'fixed') continue;
+      const fixed = fixedElectricity(s.elec_fixed_per_bed, elecException);
+      if (!fixed) continue;
       const d = overlapDays(ps, pe, s.from_date, until(s, t));
       if (d)
         elec.push({
           label: `Electricity (fixed), room ${s.room_no}${d < len ? ` · ${d} of ${len} days` : ''}`,
-          full: s.elec_fixed_per_bed,
-          amount: proRata(s.elec_fixed_per_bed, d, len),
+          full: fixed,
+          amount: proRata(fixed, d, len),
         });
     }
+    const svc = serviceLines(services, mine_);
+    for (const name of svc.unpriced) unpriced.add(name);
     const here = own.filter((s) => overlapDays(ps, pe, s.from_date, until(s, t)) > 0);
     const bill_date = t.move_in > ps ? t.move_in : ps;
     bills.push({
@@ -150,6 +163,7 @@ export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) 
       bed_label: (here[here.length - 1] || own[own.length - 1])?.bed_label ?? null,
       rent,
       elec,
+      charges: svc.lines,
     });
   }
 
@@ -221,9 +235,7 @@ export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) 
       b,
       buildLines({
         rent: b.rent,
-        food: t.food_charge,
-        laundry: t.laundry_charge,
-        parking: t.parking_charge,
+        charges: b.charges,
         discount: t.monthly_discount,
         days: b.days,
         len: b.len,
@@ -232,7 +244,7 @@ export async function planBills(c, p, ym, { only, moveOut, meter = true } = {}) 
       }),
     );
   }
-  return { bills, skipped, missing, readings, electricity_month: em };
+  return { bills, skipped, missing, readings, electricity_month: em, unpriced: [...unpriced] };
 }
 
 /** Saves the planned bills, their ledger rows, and locks the meter readings used. */

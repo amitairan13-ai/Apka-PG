@@ -11,7 +11,7 @@ import {
   splitByDays,
 } from '../src/billing.js';
 import { addMonths, todayIndia } from '../src/dates.js';
-import { agent, newMobile, PASSWORD, signUpOwner, startTestApp } from './helpers.js';
+import { agent, newMobile, PASSWORD, signUpOwner, startTestApp, giveService } from './helpers.js';
 
 let s;
 before(async () => {
@@ -236,7 +236,8 @@ async function setup({ cycle = 'calendar', first = '2026-09' } = {}) {
     rooms[no] = r.body.rooms[0].id;
     for (const b of r.body.rooms[0].beds) beds[b.label] = b.id;
   }
-  const tenant = async (name, bed, move_in, extra = {}) => {
+  // food_charge: that tenant's own food amount (the PG offers food, included in rent).
+  const tenant = async (name, bed, move_in, { food_charge, ...extra } = {}) => {
     const r = await o.a.post(`${base}/tenants`, {
       name,
       mobile: newMobile(),
@@ -245,6 +246,7 @@ async function setup({ cycle = 'calendar', first = '2026-09' } = {}) {
       ...extra,
     });
     assert.equal(r.status, 201, JSON.stringify(r.body));
+    if (food_charge) await giveService(o.a, base, r.body.id, 'food', food_charge);
     return r.body;
   };
   const gen = (ym, dry = false) => o.a.post(`${base}/billing/${ym}/generate`, { dry_run: dry });

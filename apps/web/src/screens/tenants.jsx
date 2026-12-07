@@ -36,6 +36,14 @@ import { phoneDigits } from '../phone.js';
 import { ChangeRent, monthName } from './billing.jsx';
 import { DepositOnCancel, TenantAccount } from './money.jsx';
 import { NoticeActions } from './moveout.jsx';
+import {
+  monthLabel,
+  monthOptions,
+  MoveInServices,
+  moveInBody,
+  servicesPath,
+  TenantServices,
+} from './services.jsx';
 import { BackLink, LoadError, Loading, NotFoundInline } from './settings.jsx';
 
 function useTenantPg() {
@@ -62,11 +70,27 @@ const TABS = [
 ];
 
 export function TenantsList() {
-  const { pg, canImport } = useTenantPg();
+  const { pg, canImport, canRent } = useTenantPg();
   const [tab, setTab] = useState('staying');
   const [q, setQ] = useState('');
   const d = useLoad(pg ? `${tenantsPath(pg.id)}?tab=${tab}` : null);
+  // "Charged — tenant chooses" services: pick many tenants, turn it on or off from a month (5.2a).
+  const svc = useLoad(pg && canRent ? servicesPath(pg.id) : null);
+  const optin = (svc.data?.services || []).filter((x) => x.mode === 'optin');
+  const [selecting, setSelecting] = useState(
+    () => new URLSearchParams(window.location.search).get('select') === '1',
+  );
+  const [picked, setPicked] = useState(() => new Set());
   if (!pg) return null;
+  const canSelect = canRent && optin.length > 0 && tab !== 'left';
+  const selectMode = selecting && canSelect;
+  const toggle = (id) =>
+    setPicked((old) => {
+      const n = new Set(old);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
   const needle = q.trim().toLowerCase().replace(/\s+/g, '');
   const list = (d.data || []).filter(
     (t) =>
@@ -81,9 +105,24 @@ export function TenantsList() {
         <h1 class="page-title" tabIndex={-1}>
           Tenants
         </h1>
-        <Link href="/tenants/new" class="btn btn-small">
-          Add tenant
-        </Link>
+        <div class="row">
+          {canSelect && (
+            <button
+              type="button"
+              class="btn btn-outline btn-small"
+              aria-pressed={selectMode ? 'true' : 'false'}
+              onClick={() => {
+                setSelecting(!selectMode);
+                setPicked(new Set());
+              }}
+            >
+              {selectMode ? 'Done' : 'Select'}
+            </button>
+          )}
+          <Link href="/tenants/new" class="btn btn-small">
+            Add tenant
+          </Link>
+        </div>
       </div>
       <p class="lead">{pg.name}</p>
       <div class="tabs" role="group" aria-label="Show">
@@ -127,32 +166,57 @@ export function TenantsList() {
         <>
           <p class="mut small" role="status">
             {list.length === 1 ? '1 tenant' : `${list.length} tenants`}
+            {selectMode && ` · ${picked.size} selected`}
           </p>
+          {selectMode && (
+            <BulkServices
+              pg={pg}
+              services={optin}
+              firstMonth={svc.data.first_open_month}
+              picked={picked}
+              onAll={() => setPicked(new Set(list.map((t) => t.id)))}
+              onNone={() => setPicked(new Set())}
+              onDone={() => {
+                setPicked(new Set());
+                svc.reload();
+              }}
+            />
+          )}
           <ul class="menu-list">
-            {list.map((t) => (
-              <li key={t.id}>
-                <Link href={`/tenants/${t.id}`}>
-                  <span class="room-no">{t.bed_label || '—'}</span>
-                  <span class="two-line">
-                    <b>
-                      {t.name} {t.state !== 'staying' && <StateTag state={t.state} />}
-                    </b>
-                    <small class="mut">
-                      {formatRupees(t.rent)} · {t.state === 'booked' ? 'moves in' : 'moved in'}{' '}
-                      {formatDate(t.move_in)}
-                      {t.dues > 0 && (
-                        <span class={t.overdue > 0 ? 'due-text' : ''}>
-                          {' '}
-                          · owes {formatRupees(t.dues)}
-                          {t.overdue > 0 ? ' (overdue)' : ''}
-                        </span>
-                      )}
-                    </small>
-                  </span>
-                  <Icon name="chevron" size={18} class="chev" />
-                </Link>
-              </li>
-            ))}
+            {list.map((t) =>
+              selectMode ? (
+                <li key={t.id} class="plain-row">
+                  <label class="check pick-row">
+                    <input type="checkbox" checked={picked.has(t.id)} onChange={() => toggle(t.id)} />
+                    <span class="room-no">{t.bed_label || '—'}</span>
+                    <span>{t.name}</span>
+                  </label>
+                </li>
+              ) : (
+                <li key={t.id}>
+                  <Link href={`/tenants/${t.id}`}>
+                    <span class="room-no">{t.bed_label || '—'}</span>
+                    <span class="two-line">
+                      <b>
+                        {t.name} {t.state !== 'staying' && <StateTag state={t.state} />}
+                      </b>
+                      <small class="mut">
+                        {formatRupees(t.rent)} · {t.state === 'booked' ? 'moves in' : 'moved in'}{' '}
+                        {formatDate(t.move_in)}
+                        {t.dues > 0 && (
+                          <span class={t.overdue > 0 ? 'due-text' : ''}>
+                            {' '}
+                            · owes {formatRupees(t.dues)}
+                            {t.overdue > 0 ? ' (overdue)' : ''}
+                          </span>
+                        )}
+                      </small>
+                    </span>
+                    <Icon name="chevron" size={18} class="chev" />
+                  </Link>
+                </li>
+              ),
+            )}
           </ul>
         </>
       )}
@@ -162,6 +226,67 @@ export function TenantsList() {
         </p>
       )}
     </>
+  );
+}
+
+/** Turn a "tenant chooses" service on or off for the selected tenants, from a month (5.2a). */
+function BulkServices({ pg, services, firstMonth, picked, onAll, onNone, onDone }) {
+  const [serviceId, setServiceId] = useState(services[0].id);
+  const [from, setFrom] = useState(firstMonth);
+  const [busy, setBusy] = useState(false);
+  const service = services.find((x) => x.id === serviceId) || services[0];
+  const run = async (take) => {
+    if (!picked.size) return toast('Tick the tenants first', { tone: 'bad' });
+    setBusy(true);
+    try {
+      const r = await api('POST', `${servicesPath(pg.id)}/${service.id}/choices`, {
+        tenant_ids: [...picked],
+        take,
+        from_month: from,
+      });
+      if (!r.ok) return toast(r.error, { tone: 'bad', ms: 8000 });
+      toast(r.data.message);
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="card bulk" role="group" aria-label="Change several tenants">
+      <SelectField label="Service" value={service.id} onChange={setServiceId}>
+        {services.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+      </SelectField>
+      <SelectField label="From" value={from} onChange={setFrom} hint="Bills already made stay as they are.">
+        {monthOptions(firstMonth).map(([m, label]) => (
+          <option key={m} value={m}>
+            {label}
+          </option>
+        ))}
+      </SelectField>
+      <div class="row">
+        <button type="button" class="btn btn-small" disabled={busy} onClick={() => run(true)}>
+          Turn {service.name} on
+        </button>
+        <button type="button" class="btn btn-outline btn-small" disabled={busy} onClick={() => run(false)}>
+          Turn {service.name} off
+        </button>
+      </div>
+      <div class="row">
+        <button type="button" class="link-btn" onClick={onAll}>
+          Select all shown
+        </button>
+        <button type="button" class="link-btn" onClick={onNone}>
+          Clear
+        </button>
+      </div>
+      <p class="hint">
+        For {picked.size === 1 ? '1 tenant' : `${picked.size} tenants`} from {monthLabel(from)}.
+      </p>
+    </div>
   );
 }
 
@@ -182,9 +307,6 @@ const STEP_OF = {
   rent: 2,
   monthly_discount: 2,
   deposit_agreed: 2,
-  food_charge: 2,
-  laundry_charge: 2,
-  parking_charge: 2,
   agreement_type: 2,
   agreement_start: 2,
   agreement_end: 2,
@@ -196,14 +318,7 @@ const STEP_OF = {
   kyc_status: 3,
   police_status: 3,
 };
-const MONEY = [
-  'rent',
-  'monthly_discount',
-  'deposit_agreed',
-  'food_charge',
-  'laundry_charge',
-  'parking_charge',
-];
+const MONEY = ['rent', 'monthly_discount', 'deposit_agreed'];
 const TEXTS = [
   'name',
   'mobile',
@@ -224,9 +339,6 @@ function emptyValues(pg) {
     rent: '',
     monthly_discount: '',
     deposit_agreed: '',
-    food_charge: '',
-    laundry_charge: '',
-    parking_charge: '',
     agreement_type: 'monthly',
     agreement_start: '',
     agreement_end: '',
@@ -420,7 +532,7 @@ function BedFields({ f, setup, onBed }) {
   );
 }
 
-function MoneyFields({ f, canRent, pg }) {
+function MoneyFields({ f, canRent, pg, add = false }) {
   const v = f.values;
   const set = (k, val) => f.setValues((o) => ({ ...o, [k]: val }));
   const endHint =
@@ -460,30 +572,12 @@ function MoneyFields({ f, canRent, pg }) {
         error={f.errors.deposit_agreed}
         hint="Collecting the deposit comes with Payments."
       />
-      <div class="grid3">
-        <RupeeField
-          label="Food"
-          optional
-          value={v.food_charge}
-          onInput={f.set('food_charge')}
-          error={f.errors.food_charge}
-        />
-        <RupeeField
-          label="Laundry"
-          optional
-          value={v.laundry_charge}
-          onInput={f.set('laundry_charge')}
-          error={f.errors.laundry_charge}
-        />
-        <RupeeField
-          label="Parking"
-          optional
-          value={v.parking_charge}
-          onInput={f.set('parking_charge')}
-          error={f.errors.parking_charge}
-        />
-      </div>
-      <p class="hint">Food, laundry and parking: per month, empty if not taken.</p>
+      {!add && (
+        <p class="hint">
+          Food, laundry, parking and other services follow the PG (Settings → Services). For a tenant who
+          differs, make an exception on their page.
+        </p>
+      )}
       <Segmented
         legend="Agreement"
         name="agreement_type"
@@ -686,6 +780,8 @@ function TenantAddForm({ s, pg, canRent, setup }) {
     return v;
   }, []);
   const f = useForm(initial);
+  const services = useLoad(servicesPath(pg.id), { fresh: true });
+  const [choices, setChoices] = useState({});
   const [restored, setRestored] = useState(hadDraft.current);
   const [step, setStep] = useState(0);
   const [photos, setPhotos] = useState({ id_front: null, id_back: null });
@@ -758,6 +854,8 @@ function TenantAddForm({ s, pg, canRent, setup }) {
     if (!vals.name.trim()) errors.name = 'Name is required';
     if (!vals.mobile.trim()) errors.mobile = 'Enter their mobile number';
     if (!vals.bed_id) errors.bed_id = 'Choose a bed';
+    const picked = moveInBody(services.data?.services, choices);
+    if (picked.length) body.services = picked;
     const r = Object.keys(errors).length ? invalid(errors) : await api('POST', tenantsPath(pg.id), body);
     if (!r.ok) {
       const first = Object.keys(r.fields || {})
@@ -834,7 +932,12 @@ function TenantAddForm({ s, pg, canRent, setup }) {
         <FormError error={f.formError} />
         {step === 0 && <PersonFields f={fWrapped} />}
         {step === 1 && <BedFields f={fWrapped} setup={setup} onBed={onBed} />}
-        {step === 2 && <MoneyFields f={fWrapped} canRent={canRent} pg={pg} />}
+        {step === 2 && (
+          <>
+            <MoneyFields f={fWrapped} canRent={canRent} pg={pg} add />
+            <MoveInServices services={services.data?.services} choices={choices} setChoices={setChoices} />
+          </>
+        )}
         {step === 3 && (
           <>
             <IdFields f={fWrapped} />
@@ -902,11 +1005,6 @@ function Facts({ items }) {
 function TenantView({ pg, t, reload }) {
   const { canRent } = useTenantPg();
   const active = t.status === 'active';
-  const charges = [
-    t.food_charge && `Food ${formatRupees(t.food_charge)}`,
-    t.laundry_charge && `Laundry ${formatRupees(t.laundry_charge)}`,
-    t.parking_charge && `Parking ${formatRupees(t.parking_charge)}`,
-  ].filter(Boolean);
   return (
     <>
       <BackLink href="/tenants" />
@@ -950,7 +1048,6 @@ function TenantView({ pg, t, reload }) {
             'Notice period',
             `${t.notice_days} days${t.lock_in_months ? ` · lock-in ${t.lock_in_months} months` : ''}`,
           ],
-          charges.length > 0 && ['Extras', charges.join(' · ')],
         ]}
       />
       {active && (
@@ -964,6 +1061,8 @@ function TenantView({ pg, t, reload }) {
           {canRent && <ChangeRent pg={pg} t={t} onDone={reload} />}
         </div>
       )}
+
+      <TenantServices pg={pg} t={t} canEdit={canRent} onChange={reload} />
 
       <NoticeActions pg={pg} t={t} reload={reload} />
 
