@@ -95,9 +95,5 @@ running until the new one is healthy.
 
 ## Merge order
 
-Merge on GitHub in this order (each is a compare link I gave you; press **Create pull request**,
-then **Merge**):
-
-1. `claude/production-ready` → `claude/affectionate-einstein-5kndk3` (holds services 5.2a and the
-   startup messages).
-2. `claude/affectionate-einstein-5kndk3` → `main`.
+One pull request, `claude/production-ready` → `main`, holds everything (services 5.2a, the
+startup messages and this guide). Merge it once its checks are green; Railway deploys `main`.
