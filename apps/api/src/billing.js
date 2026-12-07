@@ -113,13 +113,16 @@ export function buildLines({
     if (amount) lines.push({ kind, label, full_month_amount: full, amount });
   };
   add('rent', `Rent${tag}`, rent, proRata(rent, days, len));
-  // Services in bill order: [{ kind, label, full }] (from the PG's services), or the three old ones.
+  // Services in bill order: [{ kind, label, full, included }] (from the PG's services), or the three
+  // old ones. "Included in rent" shows as a ₹0 line so the tenant sees what they get (5.2a).
   const list = charges ?? [
     { kind: 'food', label: 'Food', full: food },
     { kind: 'laundry', label: 'Laundry', full: laundry },
     { kind: 'parking', label: 'Parking', full: parking },
   ];
-  for (const x of list) add(x.kind, `${x.label}${tag}`, x.full, proRata(x.full, days, len));
+  for (const x of list)
+    if (x.included) lines.push({ kind: x.kind, label: x.label, full_month_amount: 0, amount: 0 });
+    else add(x.kind, `${x.label}${tag}`, x.full, proRata(x.full, days, len));
   for (const e of elec) add('elec', e.label, e.full ?? null, e.amount);
   const before = lines.reduce((s, l) => s + l.amount, 0);
   const disc = Math.min(proRata(discount, days, len), before);
