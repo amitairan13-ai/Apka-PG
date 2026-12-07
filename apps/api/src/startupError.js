@@ -13,6 +13,16 @@ const HINTS = {
   '57P03': 'The database is still starting up. Try the deploy again in a minute.',
 };
 
+// Hints found by the words in the message (SSL problems carry no error code).
+const MESSAGE_HINTS = [
+  [/does not support SSL/i, 'This database does not use SSL. Set DATABASE_SSL=false (or remove it).'],
+  [
+    /SSL off|SSL connection is required|requires SSL|no encryption/i,
+    'This database needs SSL. Set DATABASE_SSL=true.',
+  ],
+  [/certificate/i, 'SSL certificate problem. Set DATABASE_SSL=true so the app accepts the host certificate.'],
+];
+
 /** "startup failed: <what happened>[ — <what to do>]" without secrets. */
 export function startupMessage(err) {
   const inner = err?.cause ?? err;
@@ -21,7 +31,7 @@ export function startupMessage(err) {
   let what = err?.message || inner?.message || (Array.isArray(err?.errors) && err.errors[0]?.message) || '';
   if (!what) what = String(code ?? err ?? 'unknown error');
   what = hideAddress(what);
-  const hint = HINTS[code];
+  const hint = MESSAGE_HINTS.find(([re]) => re.test(what))?.[1] ?? HINTS[code];
   return `startup failed: ${what}${hint ? ` — ${hint}` : ''}`;
 }
 
