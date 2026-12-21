@@ -154,9 +154,4 @@ Basic-1GB (check Render's current prices).
 
 ## Go-live checklist
 
-- [ ] Merge the pull request into `main`; CI is green.
-- [ ] Railway (or Render) set up; the app opens and `/api/health` says `ok`.
-- [ ] On staging: sign up, add a room, a tenant, a payment, make bills, settle a test move-out.
-- [ ] Production deployed by hand; sign up the real owner account on production.
-- [ ] (Optional) R2 values set for ID photos on production.
-- [ ] First `npm run backup` of production taken and restored once into a scratch database.
+Step by step, with what to do if a deploy fails: [docs/go-live.md](docs/go-live.md).

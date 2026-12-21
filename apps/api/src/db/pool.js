@@ -2,7 +2,9 @@
 //  - BIGINT (money in paise) comes back as a JS number, and throws if it could ever lose precision;
 //  - DATE comes back as the text 'YYYY-MM-DD' (no timezone shifting of a calendar date);
 //  - every session runs in India time with time limits, so one stuck query can't hang the app;
-//  - a dropped idle connection is logged, never crashes the process.
+//  - a dropped idle connection is logged, never crashes the process;
+//  - one connection always stays open (min 1, TCP keep-alive): opening one costs several network
+//    round trips, which is slow when the database is far from the app.
 import pg from 'pg';
 
 const INT8 = 20;
@@ -24,13 +26,15 @@ const types = {
   },
 };
 
-export function createPool(config, logger) {
+export function createPool(config, logger, { idleMs = 30_000 } = {}) {
   const pool = new pg.Pool({
     connectionString: config.databaseUrl,
     ssl: config.databaseSsl ? { rejectUnauthorized: false } : undefined,
     max: config.databasePoolMax ?? 10,
+    min: 1,
+    keepAlive: true,
     connectionTimeoutMillis: 5_000,
-    idleTimeoutMillis: 30_000,
+    idleTimeoutMillis: idleMs,
     statement_timeout: 15_000,
     idle_in_transaction_session_timeout: 30_000,
     application_name: 'apka-pg',

@@ -46,3 +46,19 @@ test('odd values do not crash it', () => {
   assert.equal(startupMessage('boom'), 'startup failed: boom');
   assert.match(startupMessage({}), /^startup failed: /);
 });
+
+test('SSL mismatches say which way to set DATABASE_SSL', () => {
+  assert.match(
+    startupMessage(new Error('The server does not support SSL connections')),
+    /Set DATABASE_SSL=false/,
+  );
+  const needs = Object.assign(
+    new Error('no pg_hba.conf entry for host "1.2.3.4", user "app", database "x", SSL off'),
+    { code: '28000' },
+  );
+  assert.match(startupMessage(needs), /needs SSL\. Set DATABASE_SSL=true/);
+  assert.match(
+    startupMessage(new Error('self-signed certificate in certificate chain')),
+    /DATABASE_SSL=true/,
+  );
+});
