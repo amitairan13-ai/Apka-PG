@@ -259,3 +259,14 @@ checks that.
 
 **Tests.** The exact failing order (no-rooms PG, PG with rooms, no-rooms PG) is now an upgrade
 test; it failed with the staging error before the fix.
+
+## 2026-12-21 — Production was slow: database far from the app
+
+Railway's request log showed the health check (one tiny query) taking a median 1.8 s on
+production and 0.03 s on staging. Production's app runs in Singapore, its database in US East.
+Each idle connection also closed after 30 s, and the app is checked every 30 s, so most requests
+first opened a new connection across the Pacific (several round trips).
+
+- Code: one connection now always stays open (`min: 1`, TCP keep-alive), with a test.
+- The real cure is the database in the same region as the app: `docs/go-live.md` step 1 now says
+  so. Production gets a fresh database anyway (the old password was shared in a chat).
