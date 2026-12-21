@@ -155,7 +155,9 @@ BEGIN
      GROUP BY elec_mode, elec_fixed_per_bed
      ORDER BY count(*) DESC, elec_mode, elec_fixed_per_bed LIMIT 1;
     IF NOT FOUND THEN
-      SELECT 'meter'::TEXT AS elec_mode, NULL::BIGINT AS elec_fixed_per_bed INTO e;
+      -- paise, the same type as rooms.elec_fixed_per_bed: a different type here stopped the loop
+      -- when a PG with no rooms came before one with rooms (fixed Dec 2026, see migrate.js).
+      SELECT 'meter'::TEXT AS elec_mode, NULL::paise AS elec_fixed_per_bed INTO e;
     END IF;
     INSERT INTO property_services (account_id, property_id, key, name, mode, amount, sort)
     VALUES (

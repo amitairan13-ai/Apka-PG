@@ -238,3 +238,24 @@ Choices made with Amit. Newest at the bottom. Change one only by adding a new en
   exceptions are not changed") and **bulk on/off** from the Tenants list (Select).
 - **Not built yet:** laundry "pay per use" (needs laundry orders, Part 2 B) and the feature checklist
   (5.1, 5.3–5.6).
+
+## 2026-12-21 — Staging would not start: migration 0015 fixed in place
+
+**What happened.** Every staging deploy since 6 December failed its health check; the old version
+kept running. The log said: `Migration 0015_pg_services failed and was rolled back: type of
+parameter 20 (paise) does not match that when preparing the plan (bigint)`.
+
+**Why.** 0015 moves each PG's electricity setting over in a loop. For a PG with rooms the setting
+came from the rooms table (type `paise`); for a PG with no rooms yet it was a `NULL::BIGINT`.
+PostgreSQL refuses a loop whose values change type, so a PG with no rooms listed before a PG with
+rooms stopped the whole migration. Production started because its PGs were in a different order.
+
+**The fix.** That one value is now `NULL::paise`. Normally an applied migration is never edited
+(the runner refuses a changed file). Here no new migration can help, because 0015 itself is what
+fails. So the runner accepts 0015's earlier checksum by name (`FIXED_IN_PLACE` in
+`apps/api/src/db/migrate.js`): where the old text ran, it did exactly what the new text does; where
+it failed, it was rolled back and changed nothing. Every other migration stays locked, and a test
+checks that.
+
+**Tests.** The exact failing order (no-rooms PG, PG with rooms, no-rooms PG) is now an upgrade
+test; it failed with the staging error before the fix.

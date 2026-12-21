@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createPool } from '../src/db/pool.js';
-import { migrate, readMigrations, MigrationError } from '../src/db/migrate.js';
+import { migrate, readMigrations, MigrationError, FIXED_IN_PLACE } from '../src/db/migrate.js';
 import { createTestDatabase, testConfig } from './helpers.js';
 
 async function withDb(fn) {
@@ -175,5 +175,27 @@ test('0010: existing managers and caretakers keep exactly the rights and PGs the
     const plan = await pool.query('SELECT plan, trial_ends_at - created_at AS trial FROM accounts');
     assert.equal(plan.rows[0].plan, 'trial');
     assert.equal(plan.rows[0].trial.days, 30);
+  });
+});
+
+test('0015 fixed in place: a database that ran the old text still starts; nothing else is loosened', async () => {
+  const OLD_0015 = FIXED_IN_PLACE['0015_pg_services'][0];
+  await withDb(async (pool) => {
+    await migrate(pool); // the real migrations, with the fixed 0015
+    // A database (like production) that ran 0015 before the fix carries the old checksum.
+    await pool.query("UPDATE schema_migrations SET checksum = $1 WHERE version = '0015_pg_services'", [
+      OLD_0015,
+    ]);
+    assert.deepEqual(await migrate(pool), [], 'starts, nothing re-applied');
+    // Any other checksum for 0015, or the old 0015 checksum on another migration, is still refused.
+    await pool.query("UPDATE schema_migrations SET checksum = 'x' WHERE version = '0015_pg_services'");
+    await assert.rejects(migrate(pool), /0015_pg_services was changed after it ran/);
+    await pool.query("UPDATE schema_migrations SET checksum = $1 WHERE version = '0015_pg_services'", [
+      OLD_0015,
+    ]);
+    await pool.query("UPDATE schema_migrations SET checksum = $1 WHERE version = '0016_services_modes'", [
+      OLD_0015,
+    ]);
+    await assert.rejects(migrate(pool), /0016_services_modes was changed after it ran/);
   });
 });
