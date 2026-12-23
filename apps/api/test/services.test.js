@@ -918,7 +918,7 @@ test('upgrade: old per-tenant food / laundry / parking and room electricity move
 
     // Upgrade with the real migrations.
     const applied = await migrate(pool);
-    assert.deepEqual(applied, ['0015_pg_services', '0016_services_modes']);
+    assert.deepEqual(applied, ['0015_pg_services', '0016_services_modes', '0017_tenant_app']);
 
     const modes = async (p) =>
       Object.fromEntries((await loadServices(pool, p.id)).map((x) => [x.key, [x.mode, x.amount]]));
@@ -1037,7 +1037,7 @@ test('upgrade: a PG with no rooms before a PG with rooms still moves over', asyn
         [acc.id, full.id, f.id, no],
       );
 
-    assert.deepEqual(await migrate(pool), ['0015_pg_services', '0016_services_modes']);
+    assert.deepEqual(await migrate(pool), ['0015_pg_services', '0016_services_modes', '0017_tenant_app']);
     const elec = async (p) => (await loadServices(pool, p.id)).find((x) => x.key === 'electricity');
     assert.deepEqual([(await elec(empty1)).mode, (await elec(empty1)).amount], ['meter', 0]);
     assert.deepEqual([(await elec(full)).mode, (await elec(full)).amount], ['charged', 45000]);

@@ -67,6 +67,11 @@ const schema = z
       .or(z.literal('').transform(() => undefined)),
     // The app's own address, for links in alerts. Railway sets RAILWAY_PUBLIC_DOMAIN by itself.
     PUBLIC_URL: z.url().optional(),
+    // The tenant app's address (its own Railway service), for the links owners send to tenants.
+    TENANT_APP_URL: z
+      .url({ protocol: /^https?$/, error: 'TENANT_APP_URL must be the tenant app address, like https://…' })
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
     RAILWAY_PUBLIC_DOMAIN: z.string().optional(),
   })
   .superRefine((c, ctx) => {
@@ -130,6 +135,7 @@ export function loadConfig(env = process.env) {
     publicUrl:
       c.PUBLIC_URL?.replace(/\/$/, '') ||
       (c.RAILWAY_PUBLIC_DOMAIN ? `https://${c.RAILWAY_PUBLIC_DOMAIN}` : null),
+    tenantAppUrl: c.TENANT_APP_URL?.replace(/\/$/, '') || null,
     cookieSecure: c.COOKIE_SECURE ? c.COOKIE_SECURE === 'true' : c.NODE_ENV === 'production',
   });
 }

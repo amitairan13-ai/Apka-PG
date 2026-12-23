@@ -55,6 +55,7 @@ export const recordAttempt = (db, { kind, mobile = null, ip, ok }) =>
 /** Housekeeping: old attempts and long-dead sessions are removed (they hold no money or tenant data). */
 export async function cleanup(db) {
   await db.query("DELETE FROM login_attempts WHERE created_at < now() - interval '30 days'");
+  await db.query("DELETE FROM tenant_link_attempts WHERE created_at < now() - interval '30 days'");
   await db.query(
     "DELETE FROM sessions WHERE (revoked_at IS NOT NULL OR expires_at < now()) AND last_seen_at < now() - interval '90 days'",
   );
