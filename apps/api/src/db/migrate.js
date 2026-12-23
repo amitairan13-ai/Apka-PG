@@ -20,6 +20,17 @@ const LOCK_WAIT_MS = 60_000;
 
 export class MigrationError extends Error {}
 
+/**
+ * Migrations fixed in place after they ran somewhere, with the checksums of their earlier text
+ * that are still accepted. Only for a fix where the old text either failed (and was rolled back,
+ * so it changed nothing) or did exactly what the new text does. Everything else stays locked.
+ */
+export const FIXED_IN_PLACE = {
+  // A PG with no rooms listed before a PG with rooms stopped the data move with a type error
+  // (NULL::BIGINT vs the paise type). Where it ran, it did the same as the fixed text.
+  '0015_pg_services': ['ef2b1d58f979ae5ef545c9a2365f89cb90aeaf87eebf48470a7511cabdfb4d54'],
+};
+
 export async function readMigrations(dir = MIGRATIONS_DIR) {
   const files = (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
   const seen = new Set();
@@ -72,7 +83,8 @@ export async function migrate(pool, { dir = MIGRATIONS_DIR, logger } = {}) {
       const done = [];
       for (const m of migrations) {
         if (applied.has(m.version)) {
-          if (applied.get(m.version) !== m.checksum) {
+          const was = applied.get(m.version);
+          if (was !== m.checksum && !FIXED_IN_PLACE[m.version]?.includes(was)) {
             throw new MigrationError(
               `Migration ${m.version} was changed after it ran. Undo the edit and add a new migration instead.`,
             );

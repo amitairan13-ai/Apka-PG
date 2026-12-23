@@ -1007,3 +1007,44 @@ test('upgrade: old per-tenant food / laundry / parking and room electricity move
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+// Seen on staging (Dec 2026): a PG with no rooms yet, listed before a PG with rooms, stopped
+// migration 0015 ("type of parameter … (paise) does not match … (bigint)") and the server.
+test('upgrade: a PG with no rooms before a PG with rooms still moves over', async () => {
+  const db = await createTestDatabase();
+  const pool = createPool(testConfig(db.url));
+  const dir = await mkdtemp(path.join(tmpdir(), 'apka-upgrade-'));
+  try {
+    for (const f of await readdir(MIGRATIONS_DIR))
+      if (f.endsWith('.sql') && f < '0015') await copyFile(path.join(MIGRATIONS_DIR, f), path.join(dir, f));
+    await migrate(pool, { dir });
+    const one = async (sql, params) => (await pool.query(sql, params)).rows[0];
+    const acc = await one("INSERT INTO accounts (business_name) VALUES ('Order PG Co') RETURNING id");
+    const pg = (name) =>
+      one('INSERT INTO properties (account_id, name) VALUES ($1, $2) RETURNING id', [acc.id, name]);
+    const empty1 = await pg('No rooms yet');
+    const full = await pg('Has rooms');
+    const empty2 = await pg('No rooms either');
+    const f = await one(
+      "INSERT INTO floors (account_id, property_id, name, sort_order) VALUES ($1, $2, 'G', 1) RETURNING id",
+      [acc.id, full.id],
+    );
+    for (const no of ['1', '2'])
+      await pool.query(
+        `INSERT INTO rooms (account_id, property_id, floor_id, room_no, sharing, ac, balcony, attached_bath,
+                            rent_per_bed, elec_mode, elec_fixed_per_bed)
+         VALUES ($1, $2, $3, $4, 2, false, false, true, 800000, 'fixed', 45000)`,
+        [acc.id, full.id, f.id, no],
+      );
+
+    assert.deepEqual(await migrate(pool), ['0015_pg_services', '0016_services_modes']);
+    const elec = async (p) => (await loadServices(pool, p.id)).find((x) => x.key === 'electricity');
+    assert.deepEqual([(await elec(empty1)).mode, (await elec(empty1)).amount], ['meter', 0]);
+    assert.deepEqual([(await elec(full)).mode, (await elec(full)).amount], ['charged', 45000]);
+    assert.deepEqual([(await elec(empty2)).mode, (await elec(empty2)).amount], ['meter', 0]);
+  } finally {
+    await pool.end();
+    await db.drop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});

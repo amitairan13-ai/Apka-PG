@@ -14,12 +14,18 @@ The old staging database password and `JWT_SECRET` were shared in a chat once, s
 known to others. Production starts on a new database with new secrets.
 
 1. Railway → your project → **+ New → Database → PostgreSQL**. Name it `Postgres-prod`.
+   Then Postgres-prod → **Settings → Deploy → Regions**: choose **the same region as the app**
+   (the app runs in Southeast Asia, Singapore). The old production database is in US East
+   (Virginia): every query crossed the Pacific, and a simple check took about 1.8 seconds instead
+   of 0.03.
 2. Keep the old database for now. Remove it only after production is working and you have checked
    there is nothing in it you need (it only holds test data).
 
 ## 2. The app service
 
-1. App service → **Settings → Source**: branch `main`, **Wait for CI** on.
+1. App service → **Settings → Source**: branch `main`, **Wait for CI** on. (Today both
+   `apka-pg-prod` and `apka-pg-staging` deploy from `claude/affectionate-einstein-5kndk3`, and
+   staging has Wait for CI off. Switch both to `main`; turn Wait for CI on for both.)
 2. App service → **Variables**. Set exactly these (use **Raw Editor** if easier):
 
    | Variable            | Value                                  | Notes                                                       |
