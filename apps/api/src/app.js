@@ -27,6 +27,8 @@ import { allPgRoutes } from './routes/allpgs.js';
 import { founderRoutes } from './routes/founder.js';
 import { createProblems } from './problems.js';
 import { clientErrorRoutes } from './routes/clientErrors.js';
+import { tenantAppRoutes } from './routes/tenantApp.js';
+import { alertRoutes, tenantAppStaffRoutes } from './routes/tenantAppStaff.js';
 
 export const VERSION = '0.1.0';
 const DEFAULT_WEB_DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../web/dist');
@@ -101,6 +103,8 @@ export function createApp({
 
   api.use(crossSiteGuard);
   api.use('/client-errors', clientErrorRoutes({ problems }));
+  // The tenant app: its own sign-in (a separate cookie); staff sign-ins mean nothing there.
+  api.use('/tenant', tenantAppRoutes({ pool, config, storage }));
   api.use(loadUser(pool));
   api.use(pausedGuard);
   api.use('/properties/:propertyId', archivedGuard(pool));
@@ -115,6 +119,8 @@ export function createApp({
   api.use('/properties/:propertyId', moveOutRoutes({ pool }));
   api.use('/properties/:propertyId', duesRoutes({ pool }));
   api.use('/properties/:propertyId', deskRoutes({ pool }));
+  api.use('/properties/:propertyId', tenantAppStaffRoutes({ pool, config, storage }));
+  api.use('/alerts', alertRoutes({ pool }));
   api.use('/r', publicReceiptRoutes({ pool }));
   api.use('/staff', staffRoutes({ pool, config }));
   api.use('/invites', inviteRoutes({ pool, config }));

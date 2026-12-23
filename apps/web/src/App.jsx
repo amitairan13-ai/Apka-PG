@@ -24,6 +24,7 @@ import { Billing, InvoicePage } from './screens/billing.jsx';
 import { MoveOutHome, SettlePage, SettlementPage } from './screens/moveout.jsx';
 import { Activity, Desk, Dues, Expenses, HomeSummary, Reports } from './screens/desk.jsx';
 import { CollectPayment, DepositRegister, Payments, PublicReceipt, ReceiptPage } from './screens/money.jsx';
+import { Bell } from './screens/tenantApp.jsx';
 import { RoomAdd, RoomEdit, RoomsSetup } from './screens/rooms.jsx';
 import { TenantImport } from './screens/tenantImport.jsx';
 import { ShiftBed, TenantAdd, TenantEdit, TenantPage, TenantsList } from './screens/tenants.jsx';
@@ -546,6 +547,7 @@ function SignedInApp({ path, s, health, recheck }) {
         </Link>
         <PgSwitcher s={s} />
         <div class="top-actions">
+          <Bell />
           <ThemeButton />
           <Link
             href="/account"

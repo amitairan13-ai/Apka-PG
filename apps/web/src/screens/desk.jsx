@@ -1,6 +1,7 @@
 // Milestone 7 screens: Dues & reminders, Front desk (complaints, visitors, notice board),
 // Expenses, Reports and the Activity log.
 import { useState } from 'preact/hooks';
+import { ComplaintThread, TenantRequests } from './tenantApp.jsx';
 import { api } from '../api.js';
 import { FormError, PhoneField, RupeeField, SelectField, Submit, TextField, useForm } from '../forms.jsx';
 import { Icon } from '../icons.jsx';
@@ -318,6 +319,8 @@ export function Desk() {
               )}
             </section>
 
+            <TenantRequests pg={pg} />
+
             <section aria-labelledby="vis">
               <h2 id="vis">Visitor log</h2>
               {x.visitors.length === 0 ? (
@@ -447,7 +450,9 @@ function ComplaintForm({ pg, x, onDone, onCancel }) {
 }
 
 function ComplaintRow({ pg, c, staff, reload }) {
+  const s = useSession();
   const [busy, setBusy] = useState(false);
+  const [thread, setThread] = useState(false);
   const send = async (path, body, ok) => {
     if (busy) return;
     setBusy(true);
@@ -469,7 +474,12 @@ function ComplaintRow({ pg, c, staff, reload }) {
   return (
     <li class="card">
       <div class="dues-head">
-        <b>{COMPLAINT_CATEGORIES[c.category]}</b>
+        <b>
+          {COMPLAINT_CATEGORIES[c.category]}
+          {c.kind === 'request' ? ' request' : ''}
+          {c.urgent && <span class="tag tag-bad tag-gap">Urgent</span>}
+          {c.by_tenant && !c.seen && <span class="tag tag-gap">New</span>}
+        </b>
         <span class={`tag${c.status === 'open' ? ' tag-bad' : c.status === 'resolved' ? ' tag-ok' : ''}`}>
           {STATUS[c.status]}
         </span>
@@ -479,12 +489,22 @@ function ComplaintRow({ pg, c, staff, reload }) {
         {[
           formatWhen(c.created_at),
           c.room && `Room ${c.room.room_no}`,
-          c.tenant && `by ${c.tenant.name}`,
+          c.by_tenant ? `from ${c.tenant?.name} in the tenant app` : c.tenant && `by ${c.tenant.name}`,
           c.resolved_at && `resolved ${formatWhen(c.resolved_at)}`,
         ]
           .filter(Boolean)
           .join(' · ')}
       </p>
+      <button type="button" class="link-btn small" aria-expanded={thread} onClick={() => setThread(!thread)}>
+        {thread
+          ? 'Hide messages'
+          : c.message_count || c.photo_count
+            ? `Messages (${c.message_count})${c.photo_count ? ` · ${c.photo_count} photo${c.photo_count > 1 ? 's' : ''}` : ''}`
+            : c.by_tenant
+              ? 'Reply'
+              : 'Messages'}
+      </button>
+      {thread && <ComplaintThread pg={pg} c={c} canReply={can(s, 'desk.manage')} />}
       {c.status !== 'resolved' ? (
         <div class="row">
           <label class="inline-select">

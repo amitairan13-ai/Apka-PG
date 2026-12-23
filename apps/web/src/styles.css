@@ -2497,3 +2497,153 @@ fieldset.card.service.has-error {
   width: 100%;
   align-items: center;
 }
+
+/* ── Tenant app: owner side (link sheet, bell, request thread) ── */
+.tenant-app {
+  margin-block: 16px;
+}
+.tenant-app h2 {
+  margin-top: 0;
+}
+.wa-preview {
+  white-space: pre-wrap;
+  font: inherit;
+  font-size: 14px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 6px 0 10px;
+}
+.tag-gap {
+  margin-inline-start: 8px;
+  vertical-align: middle;
+}
+.bell {
+  position: relative;
+}
+.bell .icon-btn {
+  position: relative;
+}
+.bell-count {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+}
+.bell-panel {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 48px;
+  z-index: 30;
+  width: min(360px, calc(100vw - 24px));
+  max-height: 70vh;
+  overflow: auto;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.18);
+  padding: 12px;
+}
+.bell-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.bell-item button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.bell-item button:hover,
+.bell-item button:focus-visible {
+  background: var(--soft);
+}
+.bell-item button:focus-visible {
+  outline: 3px solid var(--red);
+}
+.bell-unread button {
+  font-weight: 700;
+}
+.bell-late button {
+  background: var(--redsoft);
+  color: var(--redink);
+}
+.thread {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.thumbs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.thumb {
+  all: unset;
+  cursor: pointer;
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+.thumb:focus-visible {
+  outline: 3px solid var(--red);
+}
+.thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.photo-zoom {
+  all: unset;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgb(0 0 0 / 0.85);
+  display: grid;
+  place-items: center;
+  cursor: zoom-out;
+}
+.photo-zoom img {
+  max-width: 94vw;
+  max-height: 90vh;
+}
+.msgs {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+.msg {
+  display: grid;
+  gap: 2px;
+  max-width: 85%;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+.msg-them {
+  background: var(--soft);
+}
+.msg-us {
+  justify-self: end;
+  border: 1px solid var(--line);
+}

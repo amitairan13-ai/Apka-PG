@@ -126,9 +126,14 @@ async function checkRoom(db, p, id) {
   return rows[0];
 }
 
-const COMPLAINT_SQL = `SELECT c.*, r.room_no, t.name AS tenant_name, a.name AS assignee_name, cb.name AS created_by_name
+const COMPLAINT_SQL =
+  `SELECT c.*, r.room_no, t.name AS tenant_name, a.name AS assignee_name, cb.name AS created_by_name
   FROM complaints c LEFT JOIN rooms r ON r.id = c.room_id LEFT JOIN tenants t ON t.id = c.tenant_id
-  LEFT JOIN users a ON a.id = c.assignee_id JOIN users cb ON cb.id = c.created_by`;
+  LEFT JOIN users a ON a.id = c.assignee_id LEFT JOIN users cb ON cb.id = c.created_by`.replace(
+    'SELECT c.*,',
+    `SELECT c.*, (SELECT count(*)::int FROM complaint_messages m WHERE m.complaint_id = c.id) AS message_count,
+  (SELECT count(*)::int FROM complaint_photos ph WHERE ph.complaint_id = c.id) AS photo_count,`,
+  );
 
 const publicComplaint = (c) => ({
   id: c.id,
@@ -138,7 +143,14 @@ const publicComplaint = (c) => ({
   room: c.room_id ? { id: c.room_id, room_no: c.room_no } : null,
   tenant: c.tenant_id ? { id: c.tenant_id, name: c.tenant_name } : null,
   assignee: c.assignee_id ? { id: c.assignee_id, name: c.assignee_name } : null,
-  created_by: c.created_by_name,
+  // Raised by a staff member, or by the tenant in the tenant app.
+  created_by: c.raised_by_tenant ? c.tenant_name : c.created_by_name,
+  by_tenant: Boolean(c.raised_by_tenant),
+  kind: c.kind,
+  urgent: c.urgent,
+  seen: Boolean(c.seen_at || !c.raised_by_tenant),
+  message_count: c.message_count ?? 0,
+  photo_count: c.photo_count ?? 0,
   created_at: c.created_at,
   started_at: c.started_at,
   resolved_at: c.resolved_at,
@@ -270,7 +282,8 @@ export function deskRoutes({ pool }) {
           `UPDATE complaints SET status = $2, version = version + 1,
                   started_at = coalesce(started_at, now()),
                   resolved_at = CASE WHEN $2 = 'resolved' THEN now() END,
-                  resolved_by = CASE WHEN $2 = 'resolved' THEN $3::uuid END
+                  resolved_by = CASE WHEN $2 = 'resolved' THEN $3::uuid END,
+                  seen_at = coalesce(seen_at, now()), seen_by = coalesce(seen_by, $3::uuid)
             WHERE id = $1`,
           [cp.id, b.status, req.user.id],
         );

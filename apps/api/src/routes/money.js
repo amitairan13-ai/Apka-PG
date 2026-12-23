@@ -235,7 +235,7 @@ export async function accountOf(db, tenant) {
   };
 }
 
-async function loadEntry(c, propertyId, entryId) {
+export async function loadEntry(c, propertyId, entryId) {
   const id = parseId(entryId, 'Entry');
   const { rows } = await c.query(
     `SELECT ${ENTRY_COLS}, l.tenant_id FROM ledger l ${ENTRY_JOINS}
