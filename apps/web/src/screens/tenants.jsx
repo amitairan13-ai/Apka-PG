@@ -1,6 +1,7 @@
 // Tenants: list, add (4 short steps, draft kept on this phone), profile, edit, bed shift, cancel.
 // The PG is the one picked in the header.
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { TenantAppCard } from './tenantApp.jsx';
 import { api } from '../api.js';
 import {
   FormError,
@@ -1061,6 +1062,8 @@ function TenantView({ pg, t, reload }) {
           {canRent && <ChangeRent pg={pg} t={t} onDone={reload} />}
         </div>
       )}
+
+      <TenantAppCard pg={pg} t={t} />
 
       <TenantServices pg={pg} t={t} canEdit={canRent} onChange={reload} />
 

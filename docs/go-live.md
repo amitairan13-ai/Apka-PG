@@ -103,3 +103,11 @@ running until the new one is healthy.
 
 One pull request, `claude/production-ready` → `main`, holds everything (services 5.2a, the
 startup messages and this guide). Merge it once its checks are green; Railway deploys `main`.
+
+## Tenant app (after this is merged)
+
+1. In Railway, **New service → GitHub repo → amitairan13-ai/apka-pg-tenant** (branch `main`).
+2. On it, set `API_URL` to the Apka PG app's address (e.g. `https://apka-pg-prod-production.up.railway.app`).
+3. Generate a domain for it (Settings → Networking).
+4. On the **apka-pg-prod** service, set `TENANT_APP_URL` to that new domain (with `https://`).
+5. Open a tenant's page → **Send app link** → open it on your phone to check.

@@ -222,7 +222,7 @@ export function tenantAppRoutes({ pool, config, storage }) {
     ]);
     const seenAt = seen.rows[0]?.notices_seen_at ?? null;
     const unpaid = acct.bills
-      .filter((b) => b.status !== 'paid')
+      .filter((b) => b.due > 0 && b.status !== 'cancelled')
       .sort((a, b) => (a.due_date < b.due_date ? -1 : 1));
     res.json({
       tenant: { first_name: firstName(t.name), name: t.name },

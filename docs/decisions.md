@@ -270,3 +270,12 @@ first opened a new connection across the Pacific (several round trips).
 - Code: one connection now always stays open (`min: 1`, TCP keep-alive), with a test.
 - The real cure is the database in the same region as the app: `docs/go-live.md` step 1 now says
   so. Production gets a fresh database anyway (the old password was shared in a chat).
+
+## 2026-12-23 — Tenant app in its own repo
+
+The tenant app (what tenants use on their phone) lives in **amitairan13-ai/apka-pg-tenant**, so the
+owner app's code stays uncluttered. That repo is only screens plus a tiny server that forwards
+`/api/tenant/*` here. All rules (own data only, no money writes, read-only for 90 days after moving
+out, limits, photos) live in this API and its tests (`apps/api/test/tenant-app.test.js`), so the
+tenant app can't get around them. Sign-in is a personal link from the owner plus the last 4 digits
+of the tenant's mobile; only hashes are stored, and switching the link off signs the phone out.
