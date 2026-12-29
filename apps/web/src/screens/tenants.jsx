@@ -125,7 +125,9 @@ export function TenantsList() {
           </Link>
         </div>
       </div>
-      <p class="lead">{pg.name}</p>
+      <p class="lead" translate="no">
+        {pg.name}
+      </p>
       <div class="tabs" role="group" aria-label="Show">
         {TABS.map(([k, label]) => (
           <button

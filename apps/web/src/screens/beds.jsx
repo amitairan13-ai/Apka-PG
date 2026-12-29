@@ -46,7 +46,9 @@ function BedMapInner({ pg, owner, canAdd }) {
       <h1 class="page-title" tabIndex={-1}>
         Bed map
       </h1>
-      <p class="lead">{pg.name}</p>
+      <p class="lead" translate="no">
+        {pg.name}
+      </p>
       {d.loading && !d.data ? (
         <Loading />
       ) : d.error ? (

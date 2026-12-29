@@ -70,7 +70,9 @@ export function Payments() {
           Collect payment
         </Link>
       </div>
-      <p class="lead">{pg.name}</p>
+      <p class="lead" translate="no">
+        {pg.name}
+      </p>
       {d.data && (
         <dl class="kpis">
           <div class="kpi">
@@ -433,7 +435,11 @@ function CollectForm({ s, pg, t, a, startType, onChange }) {
 export function ReceiptCard({ r }) {
   const pg = r.pg;
   return (
-    <article class={`receipt${r.reversed ? ' is-reversed' : ''}`} aria-label={`Receipt ${r.receipt_no}`}>
+    <article
+      translate="no"
+      class={`receipt${r.reversed ? ' is-reversed' : ''}`}
+      aria-label={`Receipt ${r.receipt_no}`}
+    >
       <header class="receipt-head">
         <h2>{pg.name}</h2>
         {(pg.address || pg.city) && <p>{[pg.address, pg.city].filter(Boolean).join(', ')}</p>}
@@ -691,7 +697,9 @@ export function DepositRegister() {
       <h1 class="page-title" tabIndex={-1}>
         Deposit register
       </h1>
-      <p class="lead">{pg.name}</p>
+      <p class="lead" translate="no">
+        {pg.name}
+      </p>
       {d.loading && !d.data ? (
         <Loading />
       ) : d.error ? (

@@ -177,7 +177,7 @@ function AccessEditor({ s, value, onChange, manages, canMakeAdmin, error }) {
                   }
                 />
                 <span>
-                  <b>{p.name}</b>
+                  <b translate="no">{p.name}</b>
                 </span>
               </label>
               {row && (

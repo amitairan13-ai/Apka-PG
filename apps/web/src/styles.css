@@ -2647,3 +2647,12 @@ fieldset.card.service.has-error {
   justify-self: end;
   border: 1px solid var(--line);
 }
+
+/* Language picker, and Indian scripts: spaced-out letters break joined scripts, so spacing is off. */
+.input.lang-pick {
+  width: auto;
+  max-width: 100%;
+}
+:root:is(:lang(hi), :lang(mr), :lang(gu), :lang(ta), :lang(te)) * {
+  letter-spacing: normal !important;
+}

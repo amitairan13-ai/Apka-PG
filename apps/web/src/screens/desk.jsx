@@ -120,7 +120,9 @@ function Page({ title, pg, children }) {
       <h1 class="page-title" tabIndex={-1}>
         {title}
       </h1>
-      <p class="lead">{pg.name}</p>
+      <p class="lead" translate="no">
+        {pg.name}
+      </p>
       {children}
     </>
   );

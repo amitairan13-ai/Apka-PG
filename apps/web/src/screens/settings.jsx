@@ -69,7 +69,7 @@ export function SettingsHome() {
         <Icon name="home" />
         <span class="two-line">
           <b>
-            {p.name} {p.archived && <span class="tag">Archived</span>}
+            <span translate="no">{p.name}</span> {p.archived && <span class="tag">Archived</span>}
           </b>
           <small class="mut">
             {[p.city, p.upi_id && `UPI ${p.upi_id}`].filter(Boolean).join(' · ') || 'Add address and UPI ID'}
@@ -250,7 +250,7 @@ function PgFormInner({ pg, s }) {
   return (
     <>
       <BackLink href="/settings" />
-      <h1 class="page-title" tabIndex={-1}>
+      <h1 class="page-title" tabIndex={-1} translate={pg ? 'no' : undefined}>
         {pg ? pg.name : 'Add a PG'}
       </h1>
       <form
@@ -282,7 +282,7 @@ function PgFormInner({ pg, s }) {
           >
             <option value="">Don’t copy, start fresh</option>
             {others.map((p) => (
-              <option key={p.id} value={p.id}>
+              <option key={p.id} value={p.id} translate="no">
                 {p.name}
               </option>
             ))}

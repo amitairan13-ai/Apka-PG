@@ -643,6 +643,7 @@ export function SettlementCard({ st }) {
   const pg = st.pg;
   return (
     <article
+      translate="no"
       class={`receipt bill${st.undone ? ' is-reversed' : ''}`}
       aria-label={`Settlement of ${st.tenant.name}`}
     >
@@ -852,7 +853,9 @@ export function MoveOutHome() {
       <h1 class="page-title" tabIndex={-1}>
         Notice &amp; move-out
       </h1>
-      <p class="lead">{pg.name}</p>
+      <p class="lead" translate="no">
+        {pg.name}
+      </p>
       {d.loading && !x ? (
         <Loading />
       ) : d.error ? (

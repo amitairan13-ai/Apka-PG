@@ -81,7 +81,9 @@ export function Billing() {
       <h1 class="page-title" tabIndex={-1}>
         Monthly billing
       </h1>
-      <p class="lead">{pg.name}</p>
+      <p class="lead" translate="no">
+        {pg.name}
+      </p>
       <nav class="month-nav" aria-label="Choose month">
         <button
           type="button"
@@ -527,7 +529,11 @@ export function InvoiceCard({ inv }) {
   const pg = inv.pg;
   const cancelled = inv.status === 'cancelled';
   return (
-    <article class={`receipt bill${cancelled ? ' is-reversed' : ''}`} aria-label={`Bill ${inv.invoice_no}`}>
+    <article
+      translate="no"
+      class={`receipt bill${cancelled ? ' is-reversed' : ''}`}
+      aria-label={`Bill ${inv.invoice_no}`}
+    >
       <header class="receipt-head">
         <h2>{pg.name}</h2>
         {(pg.address || pg.city) && <p>{[pg.address, pg.city].filter(Boolean).join(', ')}</p>}

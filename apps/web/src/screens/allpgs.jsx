@@ -170,7 +170,7 @@ function Dashboard({ x, sort, setSort }) {
               <li key={p.id}>
                 <button type="button" class="pg-card" onClick={() => open(p.id)}>
                   <span class="pg-card-head">
-                    <b>{p.name}</b>
+                    <b translate="no">{p.name}</b>
                     {n > 0 && (
                       <span class="tag tag-bad">
                         {n} alert{n > 1 ? 's' : ''}
@@ -211,7 +211,9 @@ function Dashboard({ x, sort, setSort }) {
                   <Icon name="bell" />
                   <span class="two-line">
                     <b>{text}</b>
-                    <small class="mut">{p.name}</small>
+                    <small class="mut" translate="no">
+                      {p.name}
+                    </small>
                   </span>
                   <Icon name="chevron" size={18} class="chev" />
                 </button>
@@ -299,7 +301,7 @@ export function WhichPg({ s, title }) {
             <button type="button" class="menu-btn" onClick={() => selectProperty(p.id)}>
               <Icon name="home" />
               <span class="two-line">
-                <b>{p.name}</b>
+                <b translate="no">{p.name}</b>
                 {p.city && <small class="mut">{p.city}</small>}
               </span>
               <Icon name="chevron" size={18} class="chev" />

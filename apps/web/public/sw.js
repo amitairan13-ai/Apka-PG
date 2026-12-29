@@ -48,6 +48,21 @@ async function saved(request) {
   return live;
 }
 
+/** Language files: the newest one when online, the saved copy when not. */
+async function language(request, key) {
+  const cache = await caches.open(CACHE);
+  try {
+    const live = await Promise.race([
+      fetch(request),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('slow')), 4000)),
+    ]);
+    if (live.ok) cache.put(key, live.clone());
+    return live;
+  } catch {
+    return (await cache.match(key)) || fetch(request);
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -56,6 +71,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return; // live data only, never stored
   if (request.mode === 'navigate') {
     event.respondWith(page(request));
+    return;
+  }
+  if (url.pathname.startsWith('/i18n/')) {
+    event.respondWith(language(request, url.pathname));
     return;
   }
   if (

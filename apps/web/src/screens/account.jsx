@@ -1,6 +1,7 @@
 // "Your account": who you are, change password, sign out here or everywhere.
 import { api } from '../api.js';
 import { useInstall } from '../install.js';
+import { LanguagePicker } from '../language.jsx';
 import { useState } from 'preact/hooks';
 import { ConfirmButton, FormError, PasswordField, PhoneField, Submit, useForm } from '../forms.jsx';
 import { formatPhone, phoneForInput } from '../phone.js';
@@ -34,9 +35,15 @@ export function Account() {
         </div>
         <div>
           <dt>Business</dt>
-          <dd>{s.profile.account.business_name}</dd>
+          <dd translate="no">{s.profile.account.business_name}</dd>
         </div>
       </dl>
+
+      <section aria-labelledby="lang-h">
+        <h2 id="lang-h">Language</h2>
+        <p class="mut">Changes the words on this device only. Bills and receipts stay in English.</p>
+        <LanguagePicker />
+      </section>
 
       <AltMobile u={u} />
 

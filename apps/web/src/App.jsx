@@ -14,6 +14,7 @@ import {
   selectProperty,
   useSession,
 } from './session.js';
+import { LanguagePicker } from './language.jsx';
 import { useTheme } from './theme.js';
 import { Toasts } from './toast.jsx';
 import { describe, useHealth } from './useHealth.js';
@@ -145,7 +146,7 @@ function HomeInner({ health, onRetry, s, pg }) {
       <p class="eyebrow">
         {greeting()}, {firstName}
       </p>
-      <h1 class="page-title" tabIndex={-1}>
+      <h1 class="page-title" tabIndex={-1} translate={pg ? 'no' : undefined}>
         {pg?.name || 'Welcome to Apka PG'}
       </h1>
       <p class="lead">Rent, beds, tenants and deposits for your PG — in one place, on your phone.</p>
@@ -283,14 +284,14 @@ function PgSwitcher({ s }) {
       >
         {active.length > 1 && <option value={ALL}>All PGs</option>}
         {active.map((p) => (
-          <option key={p.id} value={p.id}>
+          <option key={p.id} value={p.id} translate="no">
             {p.name}
           </option>
         ))}
         {archived.length > 0 && (
           <optgroup label="Archived (read-only)">
             {archived.map((p) => (
-              <option key={p.id} value={p.id}>
+              <option key={p.id} value={p.id} translate="no">
                 {p.name}
               </option>
             ))}
@@ -424,6 +425,7 @@ function SignedOutApp({ path, health, recheck }) {
           <Logo />
           <span class="brand-name">Apka PG</span>
         </span>
+        <LanguagePicker />
         <ThemeButton />
       </Header>
       <OfflineBanner health={health} onRetry={recheck} />
@@ -447,6 +449,7 @@ function JoinApp({ token }) {
           <Logo />
           <span class="brand-name">Apka PG</span>
         </span>
+        <LanguagePicker />
         <ThemeButton />
       </Header>
       <main id="main" ref={mainRef} class="auth-main">
