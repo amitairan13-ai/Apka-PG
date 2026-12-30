@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from '../api.js';
 import { FormError, Submit, TextField, useForm } from '../forms.jsx';
+import { message } from '../i18n.js';
 import { Icon } from '../icons.jsx';
 import { whatsappUrl } from '../payments.js';
 import { navigate } from '../router.jsx';
@@ -81,7 +82,9 @@ export function TenantAppCard({ pg, t }) {
           <p class="small">
             <b>Message for WhatsApp</b>
           </p>
-          <pre class="wa-preview">{sent.whatsapp_text}</pre>
+          <pre class="wa-preview" translate="no">
+            {message(sent.whatsapp_text)}
+          </pre>
           <div class="row">
             <a
               class="btn btn-small"

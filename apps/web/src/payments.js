@@ -2,6 +2,7 @@
 import { formatRupees } from './money.js';
 import { formatDate } from './tenants.js';
 import { phoneDigits } from './phone.js';
+import { message } from './i18n.js';
 
 export const MODES = [
   ['cash', 'Cash'],
@@ -49,5 +50,6 @@ export function receiptMessage(r, url) {
     .join('\n');
 }
 
+/** Opens WhatsApp with the message ready, in the language this person uses the app in. */
 export const whatsappUrl = (mobile, text) =>
-  `https://wa.me/${phoneDigits(mobile)}?text=${encodeURIComponent(text)}`;
+  `https://wa.me/${phoneDigits(mobile)}?text=${encodeURIComponent(message(text))}`;

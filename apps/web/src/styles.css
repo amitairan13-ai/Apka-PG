@@ -2507,6 +2507,7 @@ fieldset.card.service.has-error {
 }
 .wa-preview {
   white-space: pre-wrap;
+  overflow-wrap: anywhere; /* a long link must not push the page sideways */
   font: inherit;
   font-size: 14px;
   background: var(--soft);

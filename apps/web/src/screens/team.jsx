@@ -14,6 +14,7 @@ import {
   TextField,
   useForm,
 } from '../forms.jsx';
+import { message } from '../i18n.js';
 import { Icon } from '../icons.jsx';
 import { Link, navigate } from '../router.jsx';
 import { can, useSession } from '../session.js';
@@ -293,7 +294,7 @@ function InviteShare({ name, mobile, invite, business }) {
   const text =
     `Hi ${name.split(' ')[0]}, you’re invited to ${business} on Apka PG. ` +
     `Open this link to set your password (it works once, for 48 hours): ${url}`;
-  const wa = `https://wa.me/${mobile.replace(/^\+/, '')}?text=${encodeURIComponent(text)}`;
+  const wa = `https://wa.me/${mobile.replace(/^\+/, '')}?text=${encodeURIComponent(message(text))}`;
   const [copied, setCopied] = useState(false);
   return (
     <div class="invite-box" role="status">

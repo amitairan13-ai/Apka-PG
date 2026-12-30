@@ -84,6 +84,10 @@ test('language: new and changed words on the screen are translated, amounts unto
   assert.equal(await show('<b>Cash</b>'), hi('Cash'));
   assert.equal(await show('<b>5 days</b>'), hi('{0#} days').replace('{0}', '5'));
   assert.equal(await show('<b>₹1,23,456.50</b>'), '₹1,23,456.50');
+  // Months are translated; a colour or a name that starts like one is not.
+  assert.equal(await show('<b>Dec 2026</b>'), `${HINDI['@months'].Dec} 2026`);
+  for (const word of ['Maroon', 'Marigold', 'Mayank', 'Junaid 26'])
+    assert.equal(await show(`<b>${word}</b>`), word);
   assert.equal(await show('<b>&lt;img src=x onerror=alert(1)&gt;</b>'), '<img src=x onerror=alert(1)>');
   // A framework that edits one piece of a sentence keeps working.
   const steps = await page.evaluate(async () => {
@@ -115,6 +119,71 @@ test('language: new and changed words on the screen are translated, amounts unto
   await context.close();
 });
 
+// The messages as the app writes them (see the WhatsApp buttons).
+const MESSAGES = [
+  'Hi Ravi, this is Sunrise PG. Your pending amount is ₹8,000 for bed 101-2. Please pay by UPI to sunrise@okaxis and share the screenshot. Thank you.',
+  'Hi Ravi, this is Sunrise PG. Your pending amount is ₹8,000. Please pay by UPI to sunrise@okaxis and share the screenshot. Thank you.',
+  'Hi Ravi, this is Sunrise PG. Your pending amount is ₹8,000 for bed 101-2. Please pay and share the screenshot. Thank you.',
+  'Hi Ravi, this is Sunrise PG. Your pending amount is ₹8,000. Please pay and share the screenshot. Thank you.',
+  'Receipt RCP-0012 — Sunrise PG\nReceived ₹8,000 from Ravi Kumar on 1 Dec 2026 (UPI 412345678901) towards rent and charges.\nView or download: https://pg.example/r/abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz0123456789\nThank you!',
+  'Receipt RCP-0013 — Sunrise PG\nReceived ₹8,000 from Ravi Kumar on 1 Dec 2026 (Cash) towards security deposit.\nThank you!',
+  'Receipt RCP-0014 — Sunrise PG\nReceived ₹8,000 from Ravi Kumar on 1 Dec 2026 (Cheque 001234) towards rent and charges.\nThank you!',
+  'December 2026 bill INV-0012 — Sunrise PG\nHi Ravi Kumar, your bill for 1 Dec 2026 – 31 Dec 2026 is ₹8,000, due by 5 Dec 2026.\nPay by UPI to sunrise@okaxis\nThank you!',
+  'December 2026 bill INV-0012 — Sunrise PG\nHi Ravi Kumar, your bill for 1 Dec 2026 – 31 Dec 2026 is ₹8,000 (₹3,000 still to pay), due by 5 Dec 2026.\nView or download: https://pg.example/r/abc\nThank you!',
+  'Move-out settlement — Sunrise PG\nHi Ravi Kumar, your stay ended on 1 Dec 2026.\nRefund: ₹2,000.\nThank you for staying with us!',
+  'Move-out settlement — Sunrise PG\nHi Ravi Kumar, your stay ended on 1 Dec 2026.\nStill to pay: ₹2,000 (UPI sunrise@okaxis).\nThank you for staying with us!',
+  'Hi Ravi, this is Sunrise PG.\nSee your bills, payments and notices, and send us requests, in your tenant app:\nhttps://t.example/a/abc\nOpen it on your phone and type the last 4 digits of your mobile number. Please don’t share this link.',
+  'Hi Ravi, you’re invited to Sunrise PG on Apka PG. Open this link to set your password (it works once, for 48 hours): https://pg.example/invite/abc',
+];
+const KEEP = [];
+const NAMED =
+  'Hi Cash, this is Cash Rent. Your pending amount is ₹8,000. Please pay and share the screenshot. Thank you.';
+const SENTENCES = [
+  'Agreement start must be between 2000 and one year from today',
+  'ID number: 3 to 30 letters or digits',
+];
+
+test('language: a ready WhatsApp message goes out whole in the chosen language, or whole in English', async () => {
+  const context = await browser.newContext();
+  const { page, faults } = await open(context);
+  const say = (text, keep = []) => page.evaluate(([t, k]) => window.I.message(t, k), [text, keep]);
+  assert.equal(await say(MESSAGES[0]), MESSAGES[0], 'English app: untouched');
+  for (const lang of ['hi', 'mr', 'gu', 'ta', 'te']) {
+    await page.evaluate((l) => window.I.setLanguage(l), lang);
+    for (const m of MESSAGES) {
+      const out = await say(m, KEEP);
+      assert.notEqual(out, m, `${lang}: ${m}`);
+      assert.equal(out.split('\n').length, m.split('\n').length);
+      let rest = out;
+      for (const k of KEEP) rest = rest.split(k).join('');
+      rest = rest.replace(/https?:\/\/\S+|\S+@\S+|"Staff: [^"]*"|^— .*$/gm, '');
+      assert.doesNotMatch(rest, /\b(?!pm\b)[a-z]{2,}\b/, `${lang}: English left in "${out}"`);
+      // Every amount, date, code and link is still there.
+      for (const n of m.match(/https?:\/\/\S+|₹[\d,.]*\d|\d{2}\/\d{2}\/\d{4}/g) ?? [])
+        assert.ok(out.includes(n), `${lang}: ${n} is lost`);
+    }
+    const odd = `${MESSAGES[0]}\nA line nobody has translated yet.`;
+    assert.equal(await say(odd, KEEP), odd, 'one unknown line: the whole message stays in English');
+  }
+  await page.evaluate(() => window.I.setLanguage('hi'));
+  // A name that is also a word on the screen is still a name.
+  assert.match(await say(NAMED), /Cash Rent/);
+  assert.deepEqual(faults, []);
+  await context.close();
+});
+
+test('language: several sentences together are translated only when every one is known', async () => {
+  const context = await browser.newContext();
+  const { page } = await open(context);
+  await page.evaluate(() => window.I.setLanguage('hi'));
+  const [a, b] = SENTENCES;
+  const out = await page.evaluate((s) => window.I.translate(s), `${a}. ${b}.`);
+  assert.equal(out, `${hi(a)}। ${hi(b)}।`);
+  const half = `${a}. Nobody translated this one.`;
+  assert.equal(await page.evaluate((s) => window.I.translate(s), half), half);
+  await context.close();
+});
+
 test('language: remembered after a reload; no internet or a bad choice leaves English', async () => {
   const context = await browser.newContext();
   const { page } = await open(context);
@@ -133,4 +202,14 @@ test('language: remembered after a reload; no internet or a bad choice leaves En
   assert.equal(await p2.textContent('#h'), 'Payments');
   assert.equal(await p2.evaluate(() => window.I.saved()), 'en');
   await offline.close();
+});
+
+test('a long link in the WhatsApp preview wraps, so the page never scrolls sideways', async () => {
+  const css = await readFile(new URL('../apps/web/src/styles.css', import.meta.url), 'utf8');
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.setContent(
+    `<style>${css}</style><pre class="wa-preview">https://t.example/t/${'x'.repeat(90)}</pre>`,
+  );
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), 0);
+  await page.close();
 });
